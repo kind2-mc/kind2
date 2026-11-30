@@ -843,18 +843,26 @@ let pp_print_pos_pt ppf pos =
     Lib.pp_print_line_and_column ppf pos
 
 
-(* Output the name of the lustre variable *)
-let pp_print_lustre_var ppf state_var =
-  E.pp_print_lustre_var false ppf state_var
-
+(* The name of a stream, whose leading identifier may be an alpha-renamed binder,
+   with the name the user wrote; the rest is a path of indexes into it *)
+let user_stream_name name =
+  let plen = String.length LustreAst.bound_prefix in
+  if String.starts_with ~prefix:LustreAst.bound_prefix name then
+    let len = String.length name in
+    let j = ref plen in
+    while !j < len && LustreAst.is_ident_char name.[!j] do incr j done;
+    let head = HString.mk_hstring (String.sub name 0 !j) in
+    HString.string_of_hstring (LustreAst.original_name head)
+    ^ String.sub name !j (len - !j)
+  else name
 
 (* Output the identifier of an indexed stream *)
 let pp_print_stream_ident_pt ppf (index, state_var) =
 
   Format.fprintf
     ppf
-    "%a%a"
-    pp_print_lustre_var state_var
+    "%s%a"
+    (user_stream_name (StateVar.name_of_state_var state_var))
     (D.pp_print_index false) index
 
 
@@ -1258,7 +1266,7 @@ let adt_streams_from_bindings (adt_map : G.adt_map) model node bindings =
         reconstruct_adt_at_step model bindings adt_map step root_index type_name disc_sv
       ) in
       if step_strings = [] then None
-      else Some (root_name, step_strings)
+      else Some (user_stream_name root_name, step_strings)
     ) disc_entries
 
 (* Print a section combining regular streams and ADT-reconstructed string streams.

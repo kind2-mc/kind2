@@ -1,0 +1,4 @@
+node N (a: int^3) returns ();
+let
+  check forall (i: subrange [0, 2] of int) (a[i := 7])[i] = 7;
+tel

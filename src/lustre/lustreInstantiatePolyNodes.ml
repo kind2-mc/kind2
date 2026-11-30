@@ -265,6 +265,15 @@ let rename_in_ci ren ci =
   | A.AssumptionVars (p, ids) ->
     A.AssumptionVars (p, List.map (fun (p, id) -> (p, rid id)) ids)
 
+let param_rename_counter = ref 0
+
+(* A fresh name for a contract's own name, which no source can have. It is a
+   declaration-level name, so it is displayed as is, unlike a renamed binder. *)
+let fresh_param_ident id =
+  incr param_rename_counter;
+  HString.mk_hstring
+    (Format.sprintf ".param_%s_%d" (HString.string_of_hstring id) !param_rename_counter)
+
 (* The expressions embedded in a contract import's type arguments are written in
    the importing scope, so a name the imported contract binds itself would
    capture them once the arguments are substituted into the specialized copy.
@@ -284,7 +293,7 @@ let avoid_ty_arg_capture ty_args ips ops c =
   in
   let ren =
     List.sort_uniq HString.compare (List.filter (fun id -> A.SI.mem id fv) bound)
-    |> List.map (fun id -> (id, LH.fresh_bound_ident id))
+    |> List.map (fun id -> (id, fresh_param_ident id))
   in
   match ren with
   | [] -> ips, ops, c
@@ -321,10 +330,12 @@ let rec gen_poly_decl: Ctx.tc_context -> GI.t NI.Map.t -> NI.t option -> (A.decl
     | A.EnumType (_, n, _) -> HString.pp_print_hstring ppf n
     | ty -> A.pp_print_lustre_type ppf ty
   in
+  (* A refinement binder in a type argument prints as the name the user wrote *)
   let user_name = Format.asprintf
     "%a<%a>"
     HString.pp_print_hstring name
-    (Lib.pp_print_list pp_print_ty_arg ";") ty_args |> HString.mk_hstring
+    (Lib.pp_print_list pp_print_ty_arg ";")
+    (List.map LustreRenameBinders.restore_names_type ty_args) |> HString.mk_hstring
   in
   (* Check for pre-existing instantiation of the node before compiling a new one *)
   let decl, tyss = NI.Map.find node_id node_decls_map in 
@@ -958,11 +969,21 @@ and gen_poly_decls_decls
 
 (* ---- ADT Type Monomorphization ---- *)
 
-(* Canonical position-independent key for a (adt_name, ty_args) pair. *)
+(* Canonical position-independent key for a (adt_name, ty_args) pair, which
+   names the instance. The binders of the type arguments are numbered
+   canonically, so that exactly the alpha-equivalent arguments share a key; the
+   instance is displayed with the names the user wrote. *)
 let adt_mono_key id ty_args =
-  Format.asprintf "%a<%a>"
-    HString.pp_print_hstring id
-    (Lib.pp_print_list A.pp_print_lustre_type ";") ty_args
+  let print ty_args =
+    Format.asprintf "%a<%a>"
+      HString.pp_print_hstring id
+      (Lib.pp_print_list A.pp_print_lustre_type ";") ty_args
+  in
+  let key = print (List.map LustreRenameBinders.canon_names_type ty_args) in
+  let name = print (List.map LustreRenameBinders.restore_names_type ty_args) in
+  LustreRenameBinders.register_display_name
+    (HString.mk_hstring key) (HString.mk_hstring name);
+  key
 
 (* The name an instantiation's constructor is known by: names are global, so
    each instantiation qualifies its own, as the SMT-LIB symbols do *)
@@ -1426,19 +1447,21 @@ let check_instantiation ctx mono_name inst =
   match List.find_opt (fun (_, ty) -> not (is_scalar_field_type ctx ty)) fields with
   | Some (fname, _) ->
     Chk.type_error inst.use_pos
-      (Chk.UnsupportedRecursiveAdtField (mono_name, fname))
+      (Chk.UnsupportedRecursiveAdtField (LustreRenameBinders.display_name mono_name, fname))
   | None ->
     match List.find_opt (fun (_, ty) -> has_refinement ctx ty) fields with
     | Some (fname, _) ->
       Chk.type_error inst.use_pos
-        (Chk.UnsupportedRefinementInRecursiveAdtField (mono_name, fname))
+        (Chk.UnsupportedRefinementInRecursiveAdtField
+           (LustreRenameBinders.display_name mono_name, fname))
     | None ->
       (* A refinement is erased when two types are compared, so an argument
          carrying one would let values cross between two distinct datatypes *)
       match inst.body with
       | A.ADT _ when List.exists (has_refinement ctx) inst.ty_args ->
         Chk.type_error inst.use_pos
-          (Chk.UnsupportedRefinementInRecursiveAdtInstantiation mono_name)
+          (Chk.UnsupportedRefinementInRecursiveAdtInstantiation
+             (LustreRenameBinders.display_name mono_name))
       | A.ADT _ | A.UserType _ | A.AbstractType _ | A.TupleType _
       | A.GroupType _ | A.RecordType _ | A.ArrayType _ | A.EnumType _
       | A.RefinementType _ | A.History _ | A.TArr _ | A.Set _ | A.Map _
