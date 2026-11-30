@@ -56,6 +56,7 @@
 
 module LA = LustreAst
 module LH = LustreAstHelpers
+module LRB = LustreRenameBinders
 module Ctx = TypeCheckerContext
 module HStringMap = HString.HStringMap
 
@@ -976,17 +977,14 @@ let tag_equality_as_tester adt_map e1 e2 =
 
 
 (* Canonical string key for a refinement type, used to recognize a refinement
-   type as an instance of a named refinement synonym for display.  The bound
-   variable is renamed to a fixed placeholder so that alpha-equivalent
-   refinements share a key; positions are ignored by the pretty-printer.
+   type as an instance of a named refinement synonym for display.  Its binders
+   are numbered canonically, so that exactly the alpha-equivalent refinements
+   share a key; positions are ignored by the pretty-printer.
    Returns None for non-refinement types. *)
 let ref_type_canonical_key ty =
   match ty with
-  | LA.RefinementType (_, (_, id, base), pred) ->
-    let placeholder = LA.Ident (Lib.dummy_pos, HString.mk_hstring "$refvar") in
-    let pred = LH.substitute_naive id placeholder pred in
-    Some (Format.asprintf "%a | %a"
-            LA.pp_print_lustre_type base LA.pp_print_expr pred)
+  | LA.RefinementType _ ->
+    Some (Format.asprintf "%a" LA.pp_print_lustre_type (LRB.canon_names_type ty))
   | _ -> None
 
 (* Rewrite a desugared expression back toward source-level ADT syntax so that
@@ -997,7 +995,6 @@ let ref_type_canonical_key ty =
      - tag equalities "e.<Type>_tag = Ctor" become testers "Ctor?(e)";
      - the always-true discriminant range constraints introduced by enum
        subrange generation ("FirstCtor <= e.<Type>_tag <= LastCtor") are dropped;
-     - an alpha-renamed binder (".bound_k_3") prints as the name the user wrote;
      - generated bound-variable names ("69_index"), alpha-renamed or not, are
        renamed to "$1", "$2", ..., numbered locally within this formula.  The "$"
        prefix is not a legal source identifier, so these names cannot clash with
@@ -1037,7 +1034,6 @@ let rewrite_as_adt_terms ref_type_names adt_map expr =
     | LA.Map (pos, inf, kt, vt) -> LA.Map (pos, inf, rewrite_type kt, rewrite_type vt)
     | LA.Set (pos, inf, t) -> LA.Set (pos, inf, rewrite_type t)
     | LA.RefinementType (pos, (p2, id, t), e) ->
-      let id = LA.original_name id in
       (* Collapse to the named refinement synonym when the type matches one
           unambiguously. Distinct synonyms can share a canonical key (e.g. two
           separately-declared "subtype { i: int | i > 0 }" aliases): in that
@@ -1075,8 +1071,7 @@ let rewrite_as_adt_terms ref_type_names adt_map expr =
       ) ctor_field_names in
       LA.ADTTerm (pos, [], ctor_name, args)
     | _ -> expr)
-  | LA.Ident (p, id) -> LA.Ident (p, LA.original_name id)
-  | LA.ModeRef _ | LA.Const _ | LA.Last _ -> expr
+  | LA.Ident _ | LA.ModeRef _ | LA.Const _ | LA.Last _ -> expr
   (* The element type an empty container is annotated with is a type like any
      other, so it prints by its declared name rather than its encoding *)
   | LA.EmptySet (p, ty) -> LA.EmptySet (p, Option.map rewrite_type ty)
@@ -1133,8 +1128,7 @@ let rewrite_as_adt_terms ref_type_names adt_map expr =
   | LA.RestartEvery (p, id, es, e) -> LA.RestartEvery (p, id, rlist es, r e)
   (* Restored for printing by [LustreDesugarArrayComprehensions.restore] *)
   | LA.ArrayComprehension (p, bs, e) ->
-    let bs = List.map (fun (ip, i, n) -> (ip, LA.original_name i, r n)) bs in
-    LA.ArrayComprehension (p, bs, r e)
+    LA.ArrayComprehension (p, List.map (fun (ip, i, n) -> (ip, i, r n)) bs, r e)
   | LA.Quantifier (p, k, idents, e) ->
     (* Rename generated bound variables to "$n", substituting the new name for the
        old one in the body before recursing into it. *)
@@ -1145,7 +1139,7 @@ let rewrite_as_adt_terms ref_type_names adt_map expr =
           incr counter;
           let nid = HString.mk_hstring ("$" ^ string_of_int !counter) in
           ((id, nid) :: subst, (ip, nid, ty))
-        end else (subst, (ip, LA.original_name id, ty))
+        end else (subst, (ip, id, ty))
       ) [] idents
     in
     let e =
@@ -1160,8 +1154,7 @@ let rewrite_as_adt_terms ref_type_names adt_map expr =
   in
   go expr
 
-(* The subterms [rewrite_as_adt_terms] leaves alone may still hold alpha-renamed
-   binders *)
+(* An alpha-renamed binder prints as the name the user wrote *)
 let string_of_expr_as_source ?(ref_type_names = []) adt_map expr =
-  LA.string_of_expr (rewrite_as_adt_terms ref_type_names adt_map expr)
-  |> LA.restore_bound_names
+  rewrite_as_adt_terms ref_type_names adt_map expr
+  |> LRB.restore_names_expr |> LA.string_of_expr

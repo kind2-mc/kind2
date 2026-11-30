@@ -210,6 +210,10 @@ val sort_typed_ident: typed_ident list -> typed_ident list
 val sort_idents: ident list -> ident list
 (** Sort identifiers  *)
 
+val is_renamed_binder : ident -> bool
+(** Whether an identifier is the name of an alpha-renamed binder (see
+    {!fresh_bound_ident}) *)
+
 val syn_expr_equal :
   ?env:(ident * ident) list -> int option -> expr -> expr -> (bool, unit) result
 (** Check syntactic equality o Lustre expressions (ignoring positions), up to the

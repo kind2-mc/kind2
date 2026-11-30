@@ -1279,9 +1279,10 @@ let desugar_history_in_expr info ctr_id expr =
               constrs
             )
             | Forall -> (
+              (* A name no source can have, which displays as "_idx_<bv>" *)
               let idx_varid =
-                HString.mk_hstring
-                  (Format.asprintf "_idx_%a" HString.pp_print_hstring bv)
+                AH.fresh_bound_ident
+                  (HString.concat2 (HString.mk_hstring "_idx_") (A.original_name bv))
               in
               let c =
                 let rng = mk_range pos idx_varid in

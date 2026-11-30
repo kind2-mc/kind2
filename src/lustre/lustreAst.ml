@@ -456,13 +456,15 @@ let strip_bound_counter s =
   | Some _ | None -> None
 
 (* A generated name only ever starts a token: after an identifier character or a
-   closing bracket, ".bound_" is the projection of a user field of that name *)
+   closing bracket, ".bound_" is the projection of a user field of that name.
+   Only messages, which many modules build as text, are restored this way. *)
 let restore_bound_names s =
   let plen = String.length bound_prefix in
   let len = String.length s in
   let buf = Buffer.create len in
   let starts_token i =
-    i = 0 || not (is_ident_char s.[i - 1] || s.[i - 1] = ')' || s.[i - 1] = ']')
+    i = 0
+    || not (is_ident_char s.[i - 1] || List.mem s.[i - 1] [')'; ']'; '}'; '>'])
   in
   let rec go i =
     if i >= len then ()
@@ -480,8 +482,11 @@ let restore_bound_names s =
 
 let original_name i =
   let s = HString.string_of_hstring i in
-  if String.starts_with ~prefix:bound_prefix s
-  then HString.mk_hstring (restore_bound_names s)
+  let plen = String.length bound_prefix in
+  if String.starts_with ~prefix:bound_prefix s then
+    match strip_bound_counter (String.sub s plen (String.length s - plen)) with
+    | Some orig when String.for_all is_ident_char orig -> HString.mk_hstring orig
+    | Some _ | None -> i
   else i
 
 

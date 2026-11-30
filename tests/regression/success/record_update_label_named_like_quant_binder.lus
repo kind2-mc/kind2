@@ -1,0 +1,5 @@
+type R = struct { n: int };
+node N (r: R) returns ();
+let
+  check forall (n: int) (r[n := n]).n = n;
+tel

@@ -20,21 +20,54 @@ module A = LustreAst
 module AH = LustreAstHelpers
 module IMap = HString.HStringMap
 
+type mode =
+  (* Rename every binder apart *)
+  | Rename
+  (* Give every alpha-renamed binder back the name the user wrote, for display *)
+  | Restore
+  (* Number the binders "$b1", "$b2", ... in traversal order, for a key that
+     alpha-equivalent terms share and in which no binder can match a free name *)
+  | Canon of int ref
+
 type env = {
   (* The constructors of every datatype, which a pattern variable cannot be *)
   ctors : A.SI.t;
-  (* The fresh name of each binder in scope *)
+  (* The new name of each binder in scope *)
   sub : A.ident IMap.t;
+  mode : mode;
 }
 
 let wildcard = HString.mk_hstring "_"
 
+(* The names to display for the types that LustreInstantiatePolyNodes names by a
+   key *)
+let display_names : (A.ident, A.ident) Hashtbl.t = Hashtbl.create 7
+
+let register_display_name key name = Hashtbl.replace display_names key name
+
+let display_name id =
+  match Hashtbl.find_opt display_names id with Some n -> n | None -> id
+
+let type_name env id =
+  match env.mode with
+  | Restore -> display_name id
+  | Rename | Canon _ -> id
+
 let lookup env i =
-  match IMap.find_opt i env.sub with Some i' -> i' | None -> i
+  match env.mode with
+  | Restore -> A.original_name i
+  | Rename | Canon _ -> (match IMap.find_opt i env.sub with Some i' -> i' | None -> i)
 
 let bind env i =
-  let i' = AH.fresh_bound_ident i in
-  i', { env with sub = IMap.add i i' env.sub }
+  match env.mode with
+  | Restore -> A.original_name i, env
+  | Rename ->
+    let i' = AH.fresh_bound_ident i in
+    i', { env with sub = IMap.add i i' env.sub }
+  | Canon n ->
+    incr n;
+    let i' = HString.mk_hstring ("$b" ^ string_of_int !n) in
+    i', { env with sub = IMap.add i i' env.sub }
 
 let rec rename_type env ty =
   let r = rename_type env in
@@ -43,11 +76,11 @@ let rec rename_type env ty =
   | A.AbstractType _ | A.EnumType _ -> ty
   (* The argument of a history type is a variable, possibly a binder *)
   | A.History (p, i) -> A.History (p, lookup env i)
-  | A.UserType (p, args, id) -> A.UserType (p, List.map r args, id)
+  | A.UserType (p, args, id) -> A.UserType (p, List.map r args, type_name env id)
   | A.TupleType (p, tys) -> A.TupleType (p, List.map r tys)
   | A.GroupType (p, tys) -> A.GroupType (p, List.map r tys)
   | A.RecordType (p, id, tis) ->
-    A.RecordType (p, id, List.map (fun (p, f, ty) -> (p, f, r ty)) tis)
+    A.RecordType (p, type_name env id, List.map (fun (p, f, ty) -> (p, f, r ty)) tis)
   | A.ArrayType (p, (ty, e)) -> A.ArrayType (p, (r ty, rename_expr env e))
   | A.TArr (p, ty1, ty2) -> A.TArr (p, r ty1, r ty2)
   | A.RefinementType (p, (p2, i, ty), e) ->
@@ -67,7 +100,14 @@ and rename_typed_ident env (p, i, ty) = (p, i, rename_type env ty)
    is left alone even under a binder of that name. The wildcard '_', which may
    occur several times in a pattern, keeps its name. *)
 and bind_pattern env pat =
-  let is_ctor i = A.SI.mem i env.ctors in
+  (* For a key, a variable pattern that was not renamed apart may be a
+     constructor, which must keep its name *)
+  let is_ctor i =
+    A.SI.mem i env.ctors
+    || (match env.mode with
+        | Canon _ -> not (AH.is_renamed_binder i)
+        | Rename | Restore -> false)
+  in
   let env =
     A.SI.fold (fun i env ->
       if is_ctor i then env
@@ -108,7 +148,7 @@ and rename_expr env e =
     A.ChooseOp (p, (ip, i, ty), rename_expr env' e)
   | A.Extract (p, e, i, j) -> A.Extract (p, r e, i, j)
   | A.RecordExpr (p, id, ps, flds) ->
-    A.RecordExpr (p, id, List.map rt ps, List.map (fun (f, e) -> (f, r e)) flds)
+    A.RecordExpr (p, type_name env id, List.map rt ps, List.map (fun (f, e) -> (f, r e)) flds)
   | A.GroupExpr (p, k, es) -> A.GroupExpr (p, k, List.map r es)
   | A.StructUpdate (p, e1, lois, e2) ->
     let lois = List.map (function
@@ -277,5 +317,17 @@ let constructors decls =
   ) A.SI.empty decls
 
 let rename_binders decls =
-  let env = { ctors = constructors decls; sub = IMap.empty } in
+  let env = { ctors = constructors decls; sub = IMap.empty; mode = Rename } in
   List.map (rename_declaration env) decls
+
+(* Only an alpha-renamed binder has a name that A.original_name changes, so the
+   names of everything else are left alone *)
+let restore_env = { ctors = A.SI.empty; sub = IMap.empty; mode = Restore }
+
+let restore_names_expr e = rename_expr restore_env e
+
+let restore_names_type ty = rename_type restore_env ty
+
+let canon_env () = { ctors = A.SI.empty; sub = IMap.empty; mode = Canon (ref 0) }
+
+let canon_names_type ty = rename_type (canon_env ()) ty

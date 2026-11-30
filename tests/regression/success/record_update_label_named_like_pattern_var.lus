@@ -1,0 +1,6 @@
+type R = struct { n: int };
+datatype T = A (v: int) | B;
+node N (r: R; t: T) returns ();
+let
+  check match t with | A (n) : (r[n := n + 1]).n = t.v + 1 | B : true end;
+tel

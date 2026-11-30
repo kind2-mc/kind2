@@ -30,3 +30,25 @@
     pattern, not a binder, and keeps its name. *)
 
 val rename_binders : LustreAst.t -> LustreAst.t
+
+(** [restore_names_expr e] is [e] with every alpha-renamed binder, and every
+    identifier it binds, under the name the user wrote, for display *)
+val restore_names_expr : LustreAst.expr -> LustreAst.expr
+
+(** [restore_names_type ty] is [restore_names_expr] for a type *)
+val restore_names_type : LustreAst.lustre_type -> LustreAst.lustre_type
+
+(** [canon_names_type ty] is [ty] with its binders numbered ["$b1"], ["$b2"],
+    ... in order, and their bound occurrences renamed accordingly, its free names
+    untouched. Alpha-equivalent types are mapped to the same type, and a binder
+    of the result never has the name of a free variable, so its printing is a
+    key that tells types apart exactly up to alpha-equivalence. *)
+val canon_names_type : LustreAst.lustre_type -> LustreAst.lustre_type
+
+(** [register_display_name key name] makes {!restore_names_expr} and
+    {!restore_names_type} display the type named [key] as [name] *)
+val register_display_name : LustreAst.ident -> LustreAst.ident -> unit
+
+(** [display_name key] is the name registered for display with [key], or
+    [key] itself *)
+val display_name : LustreAst.ident -> LustreAst.ident

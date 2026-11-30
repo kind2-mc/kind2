@@ -2253,134 +2253,141 @@ and syn_type_equal ?(env = []) depth_limit x y : (bool, unit) result =
   in
   r env 0 x y
 
+(* Consistent with syn_expr_equal, which compares up to the renaming of bound
+   variables: equal expressions have equal hashes. [bound] holds the variables
+   bound around the subexpression, which all hash alike, whatever their names. *)
 let hash depth_limit expr =
-  let rec r depth expr =
+  let rec r bound depth expr =
     if Lib.is_some depth_limit && depth > Lib.get depth_limit then 
       Hashtbl.hash (0, Lib.get depth_limit)
     else match expr with
-      | Ident (_, x) -> Hashtbl.hash (1, HString.hash x)
+      | Ident (_, x) ->
+        if SI.mem x bound then Hashtbl.hash 38 else Hashtbl.hash (1, HString.hash x)
       | ModeRef (_, path) ->
         let path_hash = List.map HString.hash path in
         Hashtbl.hash (2, path_hash)
       | FieldProject (_, e, i, _) ->
-        let e_hash = r (depth + 1) e in
+        let e_hash = r bound (depth + 1) e in
         Hashtbl.hash (3, e_hash, HString.hash i)
       | Const (_, True) -> Hashtbl.hash (5, 0)
       | Const (_, False) -> Hashtbl.hash (5, 1)
       | Const (_, Num x) -> Hashtbl.hash (5, 2, HString.hash x)
       | Const (_, Dec x) -> Hashtbl.hash (5, 3, HString.hash x)
       | UnaryOp (_, op, e) ->
-        let e_hash = r (depth + 1) e in
+        let e_hash = r bound (depth + 1) e in
         Hashtbl.hash (6, op, e_hash)
       | BinaryOp (_, op, e1, e2) ->
-        let e1_hash = r (depth + 1) e1 in
-        let e2_hash = r (depth + 1) e2 in
+        let e1_hash = r bound (depth + 1) e1 in
+        let e2_hash = r bound (depth + 1) e2 in
         Hashtbl.hash (7, op, e1_hash, e2_hash)
       | TernaryOp (_, op, e1, e2, e3) ->
-        let e1_hash = r (depth + 1) e1 in
-        let e2_hash = r (depth + 1) e2 in
-        let e3_hash = r (depth + 1) e3 in
+        let e1_hash = r bound (depth + 1) e1 in
+        let e2_hash = r bound (depth + 1) e2 in
+        let e3_hash = r bound (depth + 1) e3 in
         Hashtbl.hash (8, op, e1_hash, e2_hash, e3_hash)
       | ConvOp (_, op, e) ->
-        let e_hash = r (depth + 1) e in
+        let e_hash = r bound (depth + 1) e in
         Hashtbl.hash (9, op, e_hash)
       | CompOp (_, op, e1, e2) ->
-        let e1_hash = r (depth + 1) e1 in
-        let e2_hash = r (depth + 1) e2 in
+        let e1_hash = r bound (depth + 1) e1 in
+        let e2_hash = r bound (depth + 1) e2 in
         Hashtbl.hash (10, op, e1_hash, e2_hash)
       | RecordExpr (_, i, _, es) ->
         let es_hash = List.map
           (fun (i, e) ->
-            let e_hash = r (depth + 1) e in
+            let e_hash = r bound (depth + 1) e in
             (HString.hash i, e_hash))
           es
         in
         Hashtbl.hash (11, HString.hash i, es_hash)
       | GroupExpr (_, op, es) ->
-        let es_hash = List.map (r (depth + 1)) es in
+        let es_hash = List.map (r bound (depth + 1)) es in
         Hashtbl.hash (12, op, es_hash)
       | StructUpdate (_, e1, l, e2) ->
-        let e1_hash = r (depth + 1) e1 in
+        let e1_hash = r bound (depth + 1) e1 in
         let e2_hash = match e2 with 
-        | Some e2 -> r (depth + 1) e2 
+        | Some e2 -> r bound (depth + 1) e2 
         | None -> Hashtbl.hash 1
         in
         let l_hash = List.map (function
           | Label (_, i) -> Hashtbl.hash (0, HString.hash i)
-          | MapIndex (_, e) -> Hashtbl.hash (1, r (depth + 1) e)
-          | Index (_, e, k) -> Hashtbl.hash (2, k, r (depth + 1) e)
-          | GenericIndex (_, e) -> Hashtbl.hash (3, r (depth + 1) e)
-          | SetIndex (_, e) -> Hashtbl.hash (4, r (depth + 1) e))
+          | MapIndex (_, e) -> Hashtbl.hash (1, r bound (depth + 1) e)
+          | Index (_, e, k) -> Hashtbl.hash (2, k, r bound (depth + 1) e)
+          | GenericIndex (_, e) -> Hashtbl.hash (3, r bound (depth + 1) e)
+          | SetIndex (_, e) -> Hashtbl.hash (4, r bound (depth + 1) e))
           l
         in
         Hashtbl.hash (13, e1_hash, l_hash, e2_hash)
       | ArrayConstr (_, e1, e2) ->
-        let e1_hash = r (depth + 1) e1 in
-        let e2_hash = r (depth + 1) e2 in
+        let e1_hash = r bound (depth + 1) e1 in
+        let e2_hash = r bound (depth + 1) e2 in
         Hashtbl.hash (14, e1_hash, e2_hash)
       | IndexAccess (_, e1, e2, k) ->
-        let e1_hash = r (depth + 1) e1 in
-        let e2_hash = r (depth + 1) e2 in
+        let e1_hash = r bound (depth + 1) e1 in
+        let e2_hash = r bound (depth + 1) e2 in
         Hashtbl.hash (15, e1_hash, e2_hash, k)
       | Quantifier (_, e1, l, e2) ->
-        let e2_hash = r (depth + 1) e2 in
-        let l_hash = List.map (fun (_, i, _) -> HString.hash i) l in
-        Hashtbl.hash (16, e1, l_hash, e2_hash)
+        let bound' = List.fold_left (fun acc (_, i, _) -> SI.add i acc) bound l in
+        let e2_hash = r bound' (depth + 1) e2 in
+        Hashtbl.hash (16, e1, List.length l, e2_hash)
       | ArrayComprehension (_, bs, e) ->
-        let e_hash = r (depth + 1) e in
-        let bs_hash =
-          List.map (fun (_, i, n) -> (HString.hash i, r (depth + 1) n)) bs
-        in
+        let bound' = List.fold_left (fun acc (_, i, _) -> SI.add i acc) bound bs in
+        let e_hash = r bound' (depth + 1) e in
+        let bs_hash = List.map (fun (_, _, n) -> r bound (depth + 1) n) bs in
         Hashtbl.hash (37, bs_hash, e_hash)
       | Restart (_, e, c) ->
-        let e_hash = r (depth + 1) e in
-        let c_hash = r (depth + 1) c in
+        let e_hash = r bound (depth + 1) e in
+        let c_hash = r bound (depth + 1) c in
         Hashtbl.hash (36, e_hash, c_hash)
       | RestartEvery (_, i, l, e) ->
-        let l_hash = List.map (r (depth + 1)) l in
-        let e_hash = r (depth + 1) e in
+        let l_hash = List.map (r bound (depth + 1)) l in
+        let e_hash = r bound (depth + 1) e in
         Hashtbl.hash (21, NI.hash i, l_hash, e_hash)
       | Pre (_, e) ->
-        let e_hash = r (depth + 1) e in
+        let e_hash = r bound (depth + 1) e in
         Hashtbl.hash (22, e_hash)
       | Arrow (_, e1, e2) ->
-        let e1_hash = r (depth + 1) e1 in
-        let e2_hash = r (depth + 1) e2 in
+        let e1_hash = r bound (depth + 1) e1 in
+        let e2_hash = r bound (depth + 1) e2 in
         Hashtbl.hash (23, e1_hash, e2_hash)
       | Fby (_, e1, e2) ->
-        let e1_hash = r (depth + 1) e1 in
-        let e2_hash = r (depth + 1) e2 in
+        let e1_hash = r bound (depth + 1) e1 in
+        let e2_hash = r bound (depth + 1) e2 in
         Hashtbl.hash (35, e1_hash, e2_hash)
       | Call (_, _, id, l) ->
-        let l_hash = List.map (r (depth + 1)) l in
+        let l_hash = List.map (r bound (depth + 1)) l in
         Hashtbl.hash (24, NI.hash id, l_hash)
       | AnyOp (_, (_, i, _), e) ->
-        let e_hash = r (depth + 1) e in
-        Hashtbl.hash (25, HString.hash i, e_hash)
+        let e_hash = r (SI.add i bound) (depth + 1) e in
+        Hashtbl.hash (25, e_hash)
       | ChooseOp (_, (_, i, _), e) ->
-        let e_hash = r (depth + 1) e in
-        Hashtbl.hash (26, HString.hash i, e_hash)
+        let e_hash = r (SI.add i bound) (depth + 1) e in
+        Hashtbl.hash (26, e_hash)
       | Extract (_, e, idx1, idx2) ->
-        let e_hash = r (depth + 1) e in
+        let e_hash = r bound (depth + 1) e in
         Hashtbl.hash (27, e_hash, idx1, idx2)
       | EmptyMap _ -> Hashtbl.hash 28
       | EmptySet _ -> Hashtbl.hash 29
       | TypeAscription (_, e, _) ->
-        let e_hash = r (depth + 1) e in
+        let e_hash = r bound (depth + 1) e in
         Hashtbl.hash (30, e_hash)
       | Match (_, e, arms, _) ->
-        let e_hash = r (depth + 1) e in
-        let arms_hash = List.map (fun (_, arm_e) -> r (depth + 1) arm_e) arms in
+        let e_hash = r bound (depth + 1) e in
+        (* A pattern's names match by name or pair up in syn_pattern_equal, so
+           treating all of them as bound keeps the two sides alike *)
+        let arms_hash = List.map (fun (pat, arm_e) ->
+          r (SI.union (pat_bound_vars pat) bound) (depth + 1) arm_e) arms
+        in
         Hashtbl.hash (31, e_hash, arms_hash)
       | ADTTerm (_, _, ctor, args) ->
-        let args_hash = List.map (r (depth + 1)) args in
+        let args_hash = List.map (r bound (depth + 1)) args in
         Hashtbl.hash (32, HString.hash ctor, args_hash)
       | Last (_, x) -> Hashtbl.hash (33, HString.hash x)
       | ADTTester (_, e, c) ->
-        Hashtbl.hash (34, r (depth + 1) e, HString.hash c)
+        Hashtbl.hash (34, r bound (depth + 1) e, HString.hash c)
       | AbstractSymConst _ -> Hashtbl.hash 35
   in
-  r 0 expr
+  r SI.empty 0 expr
 
 let rec rename_contract_vars = function
   | Ident (p, i) as e ->

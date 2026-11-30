@@ -468,14 +468,18 @@ val is_bounded_index : position -> bool
     {!FiniteSets}). *)
 val finite_risk_types : lustre_type list ref
 
+(** Whether a character can occur in an identifier *)
+val is_ident_char : char -> bool
+
 (** The prefix [".bound_"] of the name of an alpha-renamed binder, as built by
     {!LustreAstHelpers.fresh_bound_ident} *)
 val bound_prefix : string
 
 (** [restore_bound_names s] replaces every alpha-renamed binder name
-    [".bound_<orig>_<n>"] that starts a token of [s] by the name [<orig>] the
-    user wrote. After an identifier or a closing bracket, [".bound_"] is a field
-    projection and is left alone. *)
+    [".bound_<orig>_<n>"] that starts a token of the message [s] by the name
+    [<orig>] the user wrote. After an identifier or a closing bracket,
+    [".bound_"] is a field projection and is left alone. Output built from the
+    AST restores names on identifiers instead, with {!original_name}. *)
 val restore_bound_names : string -> string
 
 (** [original_name i] is the name the user wrote for the alpha-renamed binder

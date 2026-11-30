@@ -2173,7 +2173,9 @@ and desugar_generic_index ctx nname ue idx = match idx with
     | LA.Map _ -> Ok (LA.MapIndex (pos, e2))
     | LA.RecordType _ -> (
       match e2 with 
-      | LA.Ident (pos, id) -> Ok (LA.Label (pos, id))
+      (* A field label takes the source spelling, even when a binder of that
+         name is in scope and was renamed apart *)
+      | LA.Ident (pos, id) -> Ok (LA.Label (pos, LA.original_name id))
       | _ -> type_error pos (IlltypedUpdateWithIndex ty) 
       ) 
     | _ -> type_error pos (IlltypedUpdate ty) 
