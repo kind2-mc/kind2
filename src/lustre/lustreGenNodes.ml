@@ -38,6 +38,7 @@ type error_kind =
   | RefinedConstructionNotConstant of string
   | RefinedConstructionUnderLazyGuard
   | RefinedConstructionTypeParameter
+  | RefinedConstructionNodeVariable
 
 (* The matches whose scrutinee must be shared, as scrutinee_must_be_shared
    classifies them *)
@@ -87,6 +88,10 @@ let error_message = function
     "A record or constructor expression whose field types contain a \
      refinement type is not supported where its type mentions a type \
      parameter of a type declaration"
+  | RefinedConstructionNodeVariable ->
+    "A record or constructor expression whose field types contain a \
+     refinement type is not supported where it mentions a variable of the \
+     enclosing node"
 
 type error = [
   | `LustreGenNodesError of Lib.position * error_kind
@@ -135,6 +140,12 @@ let defer_lazy_guard_refusal pos =
    declaration has no body to hold a variable *)
 let defer_type_parameter_refusal pos =
   deferred_errors := (pos, RefinedConstructionTypeParameter) :: !deferred_errors
+
+(* Refuse a construction whose obligation would be carried by a local of the
+   enclosing node: a local is checked over the states that node reaches, and
+   the honest obligation is over every value its variables may take *)
+let defer_node_variable_refusal pos =
+  deferred_errors := (pos, RefinedConstructionNodeVariable) :: !deferred_errors
 
 let inserted_ascription_infix = ".subtype_"
 
@@ -648,14 +659,11 @@ let hoist_construction ~binders ~guarded ~variable_ok ctx e ty =
 let const_check_decl ?source (pos, e, ty) =
   A.TypedConst (pos, mk_fresh_const_check source, e, ty)
 
-(* The declaration and the definition of the variable that carries one hoisted
-   obligation. The equation is made here, after the body is desugared, so the
-   construction in it takes no ascription and the declared type is the only
-   obligation. *)
-let var_check_decl (pos, e, ty) =
-  let id = mk_fresh_const_check None in
-  (pos, id, ty, A.ClockTrue),
-  A.Equation (pos, A.StructDef (pos, [A.SingleIdent (pos, id)]), e)
+(* The declaration of the ghost variable that carries one hoisted obligation
+   whose value is not constant. Its definition is made where it is declared,
+   after the contract is desugared, so the construction in it takes no
+   ascription and the declared type is the only obligation. *)
+let var_check_decl pos ty = (pos, mk_fresh_const_check None, ty)
 
 (* A type with its synonyms expanded and the refinements wrapping it removed *)
 let rec base_ty ctx ty = match Ctx.expand_type_syn ctx ty with
@@ -1823,8 +1831,7 @@ fun ?(extra = []) ctx node_name fun_ids contract ->
       match carrier with
       | Constant -> A.GhostConst (const_check_decl (pos, e, ty))
       | Variable ->
-        let (p, id, ty, _), _ = var_check_decl (pos, e, ty) in
-        A.GhostVars (pos, A.GhostVarDec (p, [(p, id, ty)]), e)
+        A.GhostVars (pos, A.GhostVarDec (pos, [var_check_decl pos ty]), e)
     ) hoisted
   in
   match contract with
@@ -2108,16 +2115,15 @@ fun ctx decls ->
     let hoisted = dedup_hoisted (sig_hoisted @ hoisted) in
     if ext then locals, items, gen_nodes, hoisted
     else
-      let carriers = List.map (fun (carrier, pos, e, ty) ->
+      let consts = List.filter_map (fun (carrier, pos, e, ty) ->
         match carrier with
-        | Constant -> [A.NodeConstDecl (pos, const_check_decl (pos, e, ty))], []
-        | Variable ->
-          let decl, eq = var_check_decl (pos, e, ty) in
-          [A.NodeVarDecl (pos, decl)], [A.Body eq]
+        | Constant -> Some (A.NodeConstDecl (pos, const_check_decl (pos, e, ty)))
+        (* A local of this node would be checked over the states the node
+           reaches, which the refinement the construction sits in constrains *)
+        | Variable -> defer_node_variable_refusal pos; None
       ) hoisted
       in
-      locals @ List.concat_map fst carriers,
-      items @ List.concat_map snd carriers, gen_nodes, []
+      locals @ consts, items, gen_nodes, []
   in
   let decls =
   List.fold_left2 (fun decls decl (sig_decl, sig_gen_nodes, sig_hoisted) ->

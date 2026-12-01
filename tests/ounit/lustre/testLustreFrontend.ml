@@ -1747,6 +1747,10 @@ let _ = run_test_tt_main ("frontend LustreGenNodes error tests" >::: [
     match load_file "./lustreGenNodes/refined_construction_lazy_when_decreases.lus" with
     | Error (`LustreGenNodesError (_, RefinedConstructionUnderLazyGuard)) -> true
     | _ -> false);
+  mk_test "test refined construction mentioning a variable of the enclosing node" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_node_variable.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionNodeVariable)) -> true
+    | _ -> false);
   mk_test "test refined construction whose type mentions a type parameter of a type declaration" (fun () ->
     match load_file "./lustreGenNodes/refined_construction_type_decl_type_param.lus" with
     | Error (`LustreGenNodesError (_, RefinedConstructionTypeParameter)) -> true
