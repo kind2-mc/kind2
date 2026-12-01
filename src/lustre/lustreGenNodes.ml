@@ -37,6 +37,7 @@ type error_kind =
   | RefinedConstructionBoundVariable of HString.t
   | RefinedConstructionNotConstant of string
   | RefinedConstructionUnderLazyGuard
+  | RefinedConstructionTypeParameter
 
 (* The matches whose scrutinee must be shared, as scrutinee_must_be_shared
    classifies them *)
@@ -82,6 +83,10 @@ let error_message = function
     "A record or constructor expression whose field types contain a \
      refinement type is not supported under a lazy guard, where a constant \
      expression is expected"
+  | RefinedConstructionTypeParameter ->
+    "A record or constructor expression whose field types contain a \
+     refinement type is not supported where its type mentions a type \
+     parameter of a type declaration"
 
 type error = [
   | `LustreGenNodesError of Lib.position * error_kind
@@ -124,6 +129,12 @@ let defer_not_constant_refusal pos what =
    is made at every instant, where the guard holds or not *)
 let defer_lazy_guard_refusal pos =
   deferred_errors := (pos, RefinedConstructionUnderLazyGuard) :: !deferred_errors
+
+(* Refuse a construction whose type mentions a type parameter of the type
+   declaration it is in: a global constant cannot be polymorphic, and a type
+   declaration has no body to hold a variable *)
+let defer_type_parameter_refusal pos =
+  deferred_errors := (pos, RefinedConstructionTypeParameter) :: !deferred_errors
 
 let inserted_ascription_infix = ".subtype_"
 
@@ -567,11 +578,15 @@ fun ctx nname e name ty_args field_tys ->
       | Ok (ty, A.ADTTerm _, _) -> Some ty
       | Ok _ | Error _ -> None
 
-(* The constructions met where an ascription is not allowed, each with the type
-   whose refinement must be checked on its field values. Collected while a
-   declaration is desugared and drained by the caller, which knows the scope the
-   constants that carry the obligations belong to. *)
-let hoisted_consts: (Lib.position * A.expr * A.lustre_type) list ref = ref []
+(* What carries the obligation of one construction: a constant where its value
+   is constant, a variable defined by an equation where it is not *)
+type carrier = Constant | Variable
+
+(* The constructions met where an ascription is not allowed, each with what
+   carries its obligation and the type whose refinement must be checked on its
+   field values. Collected while a declaration is desugared and drained by the
+   caller, which knows the scope the carriers belong to. *)
+let hoisted_carriers: (carrier * Lib.position * A.expr * A.lustre_type) list ref = ref []
 
 (* One construction is reached more than once when the type it occurs in is
    desugared again (for a generated node's own signature, or for the body of
@@ -579,8 +594,8 @@ let hoisted_consts: (Lib.position * A.expr * A.lustre_type) list ref = ref []
    and type. Two obligations at one position whose types differ are different
    checks, and both are kept. *)
 let dedup_hoisted hoisted =
-  List.fold_left (fun acc ((pos, _, ty) as h) ->
-    if List.exists (fun (p, _, t) -> Lib.equal_pos p pos && t = ty) acc then acc
+  List.fold_left (fun acc ((_, pos, _, ty) as h) ->
+    if List.exists (fun (_, p, _, t) -> Lib.equal_pos p pos && t = ty) acc then acc
     else acc @ [h]
   ) [] hoisted
 
@@ -588,11 +603,11 @@ let dedup_hoisted hoisted =
    hoisted. The caller deduplicates, where it combines the lists of the scopes
    it drains. *)
 let collecting_hoisted f =
-  let saved = !hoisted_consts in
-  hoisted_consts := [];
+  let saved = !hoisted_carriers in
+  hoisted_carriers := [];
   let drain () =
-    let hoisted = List.rev !hoisted_consts in
-    hoisted_consts := saved;
+    let hoisted = List.rev !hoisted_carriers in
+    hoisted_carriers := saved;
     hoisted
   in
   match f () with
@@ -600,11 +615,12 @@ let collecting_hoisted f =
   | exception e -> ignore (drain ()); raise e
 
 (* Record that the obligation of the construction e of type ty is to be carried
-   by a fresh constant. The declaration mentions both e and ty, so a variable
-   bound inside either refuses the construction. A construction mentioning a
-   variable of the enclosing node is left unchecked: a measure and a refinement
-   predicate may mention one, and no obligation about a constant covers those. *)
-let hoist_construction ~binders ~guarded ctx e ty =
+   by a fresh declaration. The declaration mentions both e and ty, so a variable
+   bound inside either refuses the construction. A constant carries the
+   obligation where the value is constant; where it is not, which a measure and
+   a refinement predicate allow, a variable defined by an equation does, and
+   variable_ok says whether the scope being desugared has somewhere to put one. *)
+let hoist_construction ~binders ~guarded ~variable_ok ctx e ty =
   let vars =
     Ctx.SI.union
       (AH.vars_without_node_call_ids e)
@@ -614,17 +630,32 @@ let hoist_construction ~binders ~guarded ctx e ty =
   match List.find_opt (fun v -> Ctx.SI.mem v binders) vars with
   | Some v -> defer_construction_refusal (AH.pos_of_expr e) v
   | None ->
+    let hoist carrier =
+      hoisted_carriers := (carrier, AH.pos_of_expr e, e, ty) :: !hoisted_carriers
+    in
     if List.for_all (fun v -> Option.is_some (Ctx.lookup_const ctx v)) vars then
       match Chk.non_constant_subexpr ctx e with
       | Some (pos, what) -> defer_not_constant_refusal pos what
       | None ->
         if guarded then defer_lazy_guard_refusal (AH.pos_of_expr e)
-        else hoisted_consts := (AH.pos_of_expr e, e, ty) :: !hoisted_consts
+        else hoist Constant
+    else if not variable_ok then ()
+    else if guarded then defer_lazy_guard_refusal (AH.pos_of_expr e)
+    else hoist Variable
 
 (* The declaration of the constant that carries one hoisted obligation. Its
    position is the construction's, so the obligation is reported there. *)
 let const_check_decl ?source (pos, e, ty) =
   A.TypedConst (pos, mk_fresh_const_check source, e, ty)
+
+(* The declaration and the definition of the variable that carries one hoisted
+   obligation. The equation is made here, after the body is desugared, so the
+   construction in it takes no ascription and the declared type is the only
+   obligation. *)
+let var_check_decl (pos, e, ty) =
+  let id = mk_fresh_const_check None in
+  (pos, id, ty, A.ClockTrue),
+  A.Equation (pos, A.StructDef (pos, [A.SingleIdent (pos, id)]), e)
 
 (* A type with its synonyms expanded and the refinements wrapping it removed *)
 let rec base_ty ctx ty = match Ctx.expand_type_syn ctx ty with
@@ -839,12 +870,12 @@ and covered_in_collection ctx nname ty dead e =
    allowed is to be carried by a fresh constant, unless an obligation of a type
    a declaration covers it with already makes the same demands. Shared by the
    node and the global walks, which must agree on what is checked and refused. *)
-let hoist_refined_construction ?(covered = []) ~binders ~guarded ctx nname orig e name ty_args field_tys =
+let hoist_refined_construction ?(covered = []) ~binders ~guarded ~variable_ok ctx nname orig e name ty_args field_tys =
   let pos = AH.pos_of_expr e in
   if List.exists (Lib.equal_pos pos) covered then ()
   else
     match refined_construction_type ctx nname orig name ty_args field_tys with
-    | Some ty -> hoist_construction ~binders ~guarded ctx e ty
+    | Some ty -> hoist_construction ~binders ~guarded ~variable_ok ctx e ty
     | None -> ()
 
 (* Wrap a record or constructor expression in an inserted ascription to its
@@ -856,8 +887,9 @@ let hoist_refined_construction ?(covered = []) ~binders ~guarded ctx nname orig 
    variable whose type is unknown here) takes no ascription. *)
 let ascribe_construction ?covered ~insert ~bound ~binders ~guarded ctx node_name orig e name ty_args field_tys gen_nodes =
   if not insert then (
-    hoist_refined_construction ?covered ~binders ~guarded ctx (Some node_name)
-      orig e name ty_args field_tys;
+    (* A node or a contract has somewhere to put the equation of a variable *)
+    hoist_refined_construction ?covered ~binders ~guarded ~variable_ok:true
+      ctx (Some node_name) orig e name ty_args field_tys;
     e, gen_nodes
   )
   else
@@ -895,8 +927,11 @@ fun ?(bound = Ctx.SI.empty) ?(covered = []) ?(guarded = false) ctx nname e ->
   let construction () =
     match construction_parts ctx e with
     | Some (orig, name, ty_args, field_tys) ->
-      hoist_refined_construction ~covered ~binders:bound ~guarded ctx nname orig
-        e name ty_args field_tys
+      (* A constant definition and a global type declaration have nowhere to
+         put the equation of a variable, and need none: their constructions
+         are constant expressions *)
+      hoist_refined_construction ~covered ~binders:bound ~guarded
+        ~variable_ok:false ctx nname orig e name ty_args field_tys
     | None -> ()
   in
   match e with
@@ -1781,10 +1816,16 @@ fun ctx node_name fun_ids ci ->
    local is not visible in a contract. The extra obligations are those of
    another scope that belongs here: those of the signature of a contract node,
    and those of an imported node, whose locals are not compiled. *)
-let desugar_contract: ?extra:(Lib.position * A.expr * A.lustre_type) list -> Ctx.tc_context -> NI.t -> NI.t list -> A.contract option -> A.contract option * A.declaration list =
+let desugar_contract: ?extra:(carrier * Lib.position * A.expr * A.lustre_type) list -> Ctx.tc_context -> NI.t -> NI.t list -> A.contract option -> A.contract option * A.declaration list =
 fun ?(extra = []) ctx node_name fun_ids contract ->
   let const_check_ghosts hoisted =
-    List.map (fun h -> A.GhostConst (const_check_decl h)) hoisted
+    List.map (fun (carrier, pos, e, ty) ->
+      match carrier with
+      | Constant -> A.GhostConst (const_check_decl (pos, e, ty))
+      | Variable ->
+        let (p, id, ty, _), _ = var_check_decl (pos, e, ty) in
+        A.GhostVars (pos, A.GhostVarDec (p, [(p, id, ty)]), e)
+    ) hoisted
   in
   match contract with
   | Some (pos, contract_items) ->
@@ -1819,7 +1860,7 @@ fun ?(extra = []) ctx node_name fun_ids contract ->
   | None ->
     (match extra with
     | [] -> None, []
-    | (pos, _, _) :: _ -> Some (pos, const_check_ghosts extra), [])
+    | (_, pos, _, _) :: _ -> Some (pos, const_check_ghosts extra), [])
 
 (* The locals the items of the node being desugared need: a match block binds a
    scrutinee that must be shared to one of these. Filled while the items are
@@ -2067,11 +2108,16 @@ fun ctx decls ->
     let hoisted = dedup_hoisted (sig_hoisted @ hoisted) in
     if ext then locals, items, gen_nodes, hoisted
     else
-      let consts =
-        List.map (fun ((pos, _, _) as h) -> A.NodeConstDecl (pos, const_check_decl h))
-          hoisted
+      let carriers = List.map (fun (carrier, pos, e, ty) ->
+        match carrier with
+        | Constant -> [A.NodeConstDecl (pos, const_check_decl (pos, e, ty))], []
+        | Variable ->
+          let decl, eq = var_check_decl (pos, e, ty) in
+          [A.NodeVarDecl (pos, decl)], [A.Body eq]
+      ) hoisted
       in
-      locals @ consts, items, gen_nodes, []
+      locals @ List.concat_map fst carriers,
+      items @ List.concat_map snd carriers, gen_nodes, []
   in
   let decls =
   List.fold_left2 (fun decls decl (sig_decl, sig_gen_nodes, sig_hoisted) ->
@@ -2129,7 +2175,7 @@ fun ctx decls ->
       | A.TypeDecl (_, A.FreeType _) | A.ConstDecl _ | A.NodeDecl _
       | A.FuncDecl _ | A.ContractNodeDecl _ | A.NodeParamInst _ -> Ctx.SI.empty
     in
-    let in_scope (_, e, ty) =
+    let in_scope (_, _, e, ty) =
       Ctx.SI.disjoint ty_params
         (Ctx.SI.union (ty_names_of_type ty) (ty_names_of_expr e))
     in
@@ -2144,10 +2190,18 @@ fun ctx decls ->
       | A.TypeDecl (_, A.FreeType _) | A.NodeDecl _ | A.FuncDecl _
       | A.ContractNodeDecl _ | A.NodeParamInst _ -> ())
     in
+    let kept, out_of_scope = List.partition in_scope (dedup_hoisted hoisted) in
+    List.iter (fun (_, pos, _, _) -> defer_type_parameter_refusal pos) out_of_scope;
     let checks =
-      dedup_hoisted hoisted |> List.filter in_scope
-      |> List.map (fun ((pos, _, _) as h) ->
-        A.ConstDecl ({ A.start_pos = pos; A.end_pos = pos }, const_check_decl ?source h))
+      List.concat_map (fun (carrier, pos, e, ty) ->
+        match carrier with
+        | Constant ->
+          [A.ConstDecl ({ A.start_pos = pos; A.end_pos = pos },
+                        const_check_decl ?source (pos, e, ty))]
+        (* The global walk is given no variable carrier: a constant definition
+           and a type declaration hold constant expressions only *)
+        | Variable -> []
+      ) kept
     in
     checks, checks @ [decl]
   in

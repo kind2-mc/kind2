@@ -30,6 +30,7 @@ type error_kind =
   | RefinedConstructionBoundVariable of HString.t
   | RefinedConstructionNotConstant of string
   | RefinedConstructionUnderLazyGuard
+  | RefinedConstructionTypeParameter
 
 val error_message : error_kind -> string
 
