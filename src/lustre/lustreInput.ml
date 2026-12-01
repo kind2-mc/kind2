@@ -307,7 +307,7 @@ let type_check declarations =
     let uf_callable_funcs =
       LUF.uf_callable_functions inlined_global_ctx const_inlined_nodes_and_contracts
     in
-    let* warnings5 =
+    let* () =
       LS.no_quant_vars_in_calls_to_non_inlinable_funcs
         inlined_global_ctx inlinable_funcs uf_callable_funcs declarations
     in
@@ -336,7 +336,7 @@ let type_check declarations =
       normalized_decls,
       toplevel_nodes,
       scc_map,
-      warnings1 @ warnings2 @ warnings3 @ warnings4 @ warnings5 @ warnings6,
+      warnings1 @ warnings2 @ warnings3 @ warnings4 @ warnings6,
       adt_map)
     )
   in

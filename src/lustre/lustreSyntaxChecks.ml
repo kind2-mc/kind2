@@ -2292,5 +2292,7 @@ let no_quant_vars_in_calls_to_non_inlinable_funcs
         |> StringSet.of_list;
       uf_callable_instance = LUF.uf_callable_instance tc_ctx ast }
   in
-  let* warnings = Res.seq (List.map (oqv_check_decl inlinable_funcs ctx tc_ctx) ast) in
-  Ok (List.flatten warnings)
+  (* The checks rerun here already reported their warnings in [syntax_check],
+     on the source program, so only the errors are kept *)
+  let* _ = Res.seq (List.map (oqv_check_decl inlinable_funcs ctx tc_ctx) ast) in
+  Ok ()

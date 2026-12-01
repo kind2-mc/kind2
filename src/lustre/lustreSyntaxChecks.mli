@@ -114,7 +114,8 @@ val syntax_check : LA.t -> (([> warning] list * LA.t), [> error]) result
     [inlinable_funcs] nor in [uf_callable_funcs], the recursive functions a
     call applied to quantified variables is compiled to an application of
     (see {!LustreUserFunctions.uf_callable_functions}). Both sets are those
-    the normalizer is given. *)
+    the normalizer is given. It reports no warnings: those of the checks it
+    reruns were reported by {!syntax_check}. *)
 val no_quant_vars_in_calls_to_non_inlinable_funcs :
   TypeCheckerContext.tc_context -> NodeId.Set.t -> NodeId.Set.t -> LA.t ->
-  ([> warning ] list, [> error]) result
+  (unit, [> error]) result
