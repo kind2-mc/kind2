@@ -291,7 +291,11 @@ let gen_const_functions ctx decls =
         let func_decl1 =
           A.FuncDecl (s, (node_id, false, Transparent, [], [], ops, [], nis, None), { is_lemma = false; is_rec = false })
         in
-        (if List.mem `CONTRACTCK (Flags.enabled ()) then
+        (* A constant that carries the subtype obligation of a construction is
+           read nowhere, and its type is the construction's, whose realizability
+           is reported of the type itself *)
+        (if List.mem `CONTRACTCK (Flags.enabled ())
+            && not (GI.var_is_const_subtype_check id) then
           let func_decl2 =
             let node_id = NI.mk_node_id ~node_type:NI.FreeConstant ?user_name id in
             A.FuncDecl (s, (node_id, true, Default, [], [], ops, [], [], None), { is_lemma = false; is_rec = false })

@@ -529,10 +529,11 @@ let rec infer_const_attr ?(unresolved_ctors = false) ctx exp =
   | TernaryOp (_, Ite, e1, e2, e3)
   | TernaryOp (_, LazyIte, e1, e2, e3) -> (
     let r_e2 = r e2 in
-    match r e1 with
-    | [Ok _] -> combine r_e2 (r e3)
-    | [err] -> List.map (fun _ -> err) r_e2
-    | _ -> assert false
+    (* A condition of several values is ill typed and reported as such by type
+       checking; its attributes count as one, as a single value's would *)
+    match List.find_opt Result.is_error (r e1) with
+    | None -> combine r_e2 (r e3)
+    | Some err -> List.map (fun _ -> err) r_e2
   )
   | ConvOp  (_, _, e) -> r e
   | CompOp (_, _, e1, e2) -> combine (r e1) (r e2)

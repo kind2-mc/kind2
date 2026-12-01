@@ -1,0 +1,6 @@
+type R = struct { f: subtype { w: int | w >= 100 } };
+node M(const n: int; x: int) returns (y: int); let y = n + x; tel
+node N(c: bool; x: int) returns (y: int);
+let
+  when c then y = M((R { f = 0 }).f, x); else y = 0; end
+tel

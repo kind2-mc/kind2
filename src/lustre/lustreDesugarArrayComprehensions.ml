@@ -62,6 +62,7 @@ type error_kind =
   | BoundVariableInComprehension of HString.t
   | UnsupportedComprehensionPosition of string
   | ComprehensionConstantIn of HString.t * string
+  | ComprehensionInRefinedConstruction
 
 let error_message = function
   | BoundVariableInComprehension v ->
@@ -74,6 +75,10 @@ let error_message = function
     "The constant '" ^ HString.string_of_hstring c
     ^ "', whose definition contains an array comprehension, cannot be used in "
     ^ where
+  | ComprehensionInRefinedConstruction ->
+    "An array comprehension is not allowed in a record or constructor \
+     expression whose field types contain a refinement type, where a constant \
+     expression is expected"
 
 type error = [
   | `LustreDesugarArrayComprehensionsError of Lib.position * error_kind
@@ -570,18 +575,30 @@ let has_comprehension e =
     constants of [sigma], and the others. The definitions of the former,
     with the constants of [sigma] replaced, extend [sigma]. *)
 let split_constants sigma decl_of decls =
-  List.fold_left (fun (sigma, kept) decl ->
-    match decl_of decl with
-    | Some (id, e) ->
-      let e = AH.apply_subst_in_expr sigma e in
-      if has_comprehension e then (sigma @ [(id, e)], kept)
-      else (sigma, decl :: kept)
-    | None -> (sigma, decl :: kept)
-  ) (sigma, []) decls
-  |> fun (sigma, kept) -> sigma, List.rev kept
+  (* The declared type of the constant that carries the obligation of a
+     construction is what yields that obligation, so replacing its definition
+     with its uses would drop it *)
+  let check_carrier pos id =
+    if GI.var_is_const_subtype_check id then
+      mk_error pos ComprehensionInRefinedConstruction
+    else R.ok ()
+  in
+  let* sigma, kept =
+    R.seq_chain (fun (sigma, kept) decl ->
+      match decl_of decl with
+      | Some (pos, id, e) ->
+        let e = AH.apply_subst_in_expr sigma e in
+        if has_comprehension e then
+          let* () = check_carrier pos id in
+          R.ok (sigma @ [(id, e)], kept)
+        else R.ok (sigma, decl :: kept)
+      | None -> R.ok (sigma, decl :: kept)
+    ) (sigma, []) decls
+  in
+  R.ok (sigma, List.rev kept)
 
 let const_def = function
-  | A.UntypedConst (_, id, e) | A.TypedConst (_, id, e, _) -> Some (id, e)
+  | A.UntypedConst (pos, id, e) | A.TypedConst (pos, id, e, _) -> Some (pos, id, e)
   | A.FreeConst _ -> None
 
 (** Fail if the variables [vars] of an item at [pos] include a constant of
@@ -661,7 +678,7 @@ let subst_node sigma (node_id, ext, opac, nps, cctds, ctds, nlds, nis, co) =
     | A.NodeConstDecl _ -> None) nlds
   in
   let sigma = unshadowed sigma local_vars in
-  let sigma, nlds =
+  let* sigma, nlds =
     split_constants sigma
       (function A.NodeConstDecl (_, c) -> const_def c | A.NodeVarDecl _ -> None)
       nlds
@@ -692,7 +709,7 @@ let subst_node sigma (node_id, ext, opac, nps, cctds, ctds, nlds, nis, co) =
   R.ok (node_id, ext, opac, nps, cctds, ctds, nlds, nis, co)
 
 let inline_comprehension_constants consts decls =
-  let sigma, consts =
+  let* sigma, consts =
     split_constants []
       (function A.ConstDecl (_, c) -> const_def c | _ -> None)
       consts

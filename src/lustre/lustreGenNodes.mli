@@ -29,6 +29,7 @@ type error_kind =
   | TemporalBranchQuantifiedVariable of HString.t
   | RefinedConstructionBoundVariable of HString.t
   | RefinedConstructionNotConstant of string
+  | RefinedConstructionUnderLazyGuard
 
 val error_message : error_kind -> string
 
@@ -54,8 +55,10 @@ val gen_nodes : TypeCheckerContext.tc_context ->
    there, so the refinement cannot be checked by an inserted ascription; the
    declared type of the fresh constant yields the obligation instead. Refuses
    a construction that mentions a variable bound inside it, which no constant
-   can be declared for. Returns the declarations, and the fresh constants on
-   their own so that the caller can check them as the user's own globals. *)
+   can be declared for, and leaves unchecked one that mentions a type parameter
+   of a polymorphic type declaration, which a global constant cannot carry.
+   Returns the declarations, and the fresh constants on their own so that the
+   caller can check them as the user's own globals. *)
 val global_const_subtype_checks : TypeCheckerContext.tc_context ->
                          LustreAst.declaration list ->
                          (LustreAst.declaration list * LustreAst.declaration list,

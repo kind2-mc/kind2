@@ -1,0 +1,12 @@
+type W<T> = struct { f: subtype { w: int | w >= 1 }; g: T };
+node N<U>(const c: U; x: int) returns (y: int);
+const K: int = (W@<U> { f = 1; g = c }).f;
+let
+  y = x + K;
+  check y = x + 1;
+tel
+node M(x: int) returns (y: int);
+let
+  y = N@<int>(3, x);
+  check y = x + 1;
+tel

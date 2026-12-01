@@ -1,0 +1,7 @@
+type W<T> = struct { f: subtype { w: int | w >= 1 } };
+type A<U> = int^((W@<U> { f = 1 }).f);
+node N(x: int) returns (y: int);
+let
+  y = x;
+  check y = x;
+tel

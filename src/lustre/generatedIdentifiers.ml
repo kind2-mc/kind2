@@ -271,6 +271,14 @@ let var_is_match_scrutinee = is_generated_ast_name match_scrutinee
    declaration it comes from. *)
 let const_subtype_check = "gsubtype"
 
+(* Checks if a variable name is the AST name of a subtype-check constant,
+   '<n>_gsubtype' or '<n>_gsubtype_<x>', as opposed to a user name such as
+   'my_gsubtype'. *)
+let var_is_const_subtype_check var =
+  match String.split_on_char '_' (HString.string_of_hstring var) with
+  | n :: segment :: _ -> is_numeral n && segment = const_subtype_check
+  | [] | [_] -> false
+
 (* The declaration a global subtype-check constant '<n>_gsubtype_<x>' carries
    the obligation of. A global constant becomes its own analysis target, so
    that analysis is reported under the name the user wrote. *)
