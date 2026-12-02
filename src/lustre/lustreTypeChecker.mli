@@ -35,7 +35,7 @@ type error_kind = Unknown of string
   | AssumptionOnCurrentOutput of HString.t
   | NoValueForRecordField of HString.t
   | IlltypedFieldProjection of tc_type
-  | TupleIndexOutOfBounds of int * tc_type
+  | TupleIndexOutOfBounds of Numeral.t * tc_type
   | IlltypedTupleProjection of tc_type
   | NonConcreteTupleProjection of LA.expr 
   | UnequalIteBranchTypes of tc_type * tc_type
