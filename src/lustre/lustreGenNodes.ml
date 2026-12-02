@@ -108,16 +108,6 @@ exception Gen_nodes_error of Lib.position * error_kind
    type error is what usually prevents the rewrite. Most recent first. *)
 let deferred_errors: (Lib.position * error_kind) list ref = ref []
 
-(* The name each binder this pass renames had in the source, so that a message
-   about one names the variable the user wrote *)
-let renamed_binders: HString.t HString.HStringHashtbl.t =
-  HString.HStringHashtbl.create 7
-
-let source_name id =
-  match HString.HStringHashtbl.find_opt renamed_binders id with
-  | Some id -> id
-  | None -> id
-
 (* Leave a match that must be shared as it came in, and refuse the program
    unless type checking rejects it first *)
 let defer_match_refusal pos =
@@ -127,7 +117,7 @@ let defer_match_refusal pos =
    checking rejects the program first with a message of its own *)
 let defer_construction_refusal pos v =
   deferred_errors :=
-    (pos, RefinedConstructionBoundVariable (source_name v)) :: !deferred_errors
+    (pos, RefinedConstructionBoundVariable (A.original_name v)) :: !deferred_errors
 
 (* Refuse a construction that cannot be the definition of the constant that
    would carry its obligation. Deferred, so that an enclosing construct with a
@@ -250,49 +240,16 @@ fun ctx ids ->
   in
   close Ctx.SI.empty (Ctx.SI.elements ids)
 
-(* Resolve a match arm before the nodes its body needs are generated, returning
-   the arm's pattern, a substitution to apply to its body, and the context the
-   body is processed in.
-
-   The arm's variables are bound to the types of the constructor fields they
-   stand for, as they are when the arm is type checked later; a variable that
-   shadows a global constant is also renamed apart.  Without this a variable
-   whose name is a constant's would be taken for that constant, and a node
-   generated from the arm body would read the constant instead of the field. *)
 (* What this pass could learn about a match scrutinee's type. Illtyped means
    type inference failed in this pass's context, which may lack declarations
    the later pass has; Unknown means inference could not run here at all. *)
 type scrutinee = Known of A.lustre_type | Illtyped | Unknown
 
-let resolve_arm: Ctx.tc_context -> scrutinee -> A.pattern
-  -> Ctx.tc_context * A.pattern * (HString.t * A.expr) list =
+(* The context a match arm's body is processed in, before the nodes its body
+   needs are generated: the arm's variables are bound to the types of the
+   constructor fields they stand for, as they are when the arm is type checked *)
+let resolve_arm: Ctx.tc_context -> scrutinee -> A.pattern -> Ctx.tc_context =
 fun ctx scrut pat ->
-  (* Only a global constant is renamed away: it is in scope everywhere, so it
-     is the one thing a generated node cannot take a parameter for. A binder
-     may not share a constructor's name at all, so none is renamed for that. A
-     variable of the enclosing node keeps its name, which a match block's own
-     shadowing check still reports. *)
-  let is_global_const id =
-    match Ctx.lookup_const ctx id with
-    | Some (_, _, Ctx.Global) -> true
-    | Some (_, _, (Ctx.Input | Ctx.Output | Ctx.Local | Ctx.Ghost)) | None -> false
-  in
-  (* A binder may not share any constructor's name, so the variable patterns
-     that bind are exactly those whose name is not a constructor *)
-  let renamed =
-    AH.pat_bound_vars_with_pos pat
-    |> List.filter (fun (id, _) ->
-         Ctx.lookup_constructor ctx id |> Option.is_none && is_global_const id)
-    |> List.sort_uniq (fun (i, _) (j, _) -> HString.compare i j)
-    |> List.map (fun (id, ipos) -> (id, ipos, AH.fresh_bound_ident id))
-  in
-  List.iter
-    (fun (id, _, fresh) -> HString.HStringHashtbl.replace renamed_binders fresh id)
-    renamed;
-  let pat =
-    List.fold_left (fun pat (id, _, fresh) -> AH.rename_pat_var id fresh pat)
-      pat renamed
-  in
   (* Fall back on the constructors the pattern itself names when the scrutinee
      cannot supply the field types. The types are then the ones the datatype
      declares, so a polymorphic datatype's remain in terms of its type
@@ -309,35 +266,18 @@ fun ctx scrut pat ->
             match sub_pat with
             | A.VarPat (_, i) ->
               if Ctx.lookup_constructor ctx i |> Option.is_some then ctx
-              else Ctx.add_ty (Ctx.remove_const ctx i) i ty
+              else Ctx.add_ty ctx i ty
             | A.Pat _ -> bind_from_pattern ctx sub_pat
           ) ctx field_tys sub_pats
   in
   (* The scrutinee's type gives the field types instantiated, so it is preferred
      wherever it is available *)
-  let ctx, rejected =
-    match scrut with
-    | Known scrut_ty ->
-      (match Chk.bind_pattern_ty ctx scrut_ty pat with
-      | Ok (ctx, _) -> ctx, false
-      | Error _ -> bind_from_pattern ctx pat, true)
-    | Illtyped -> bind_from_pattern ctx pat, true
-    | Unknown -> bind_from_pattern ctx pat, false
-  in
-  (* A binder of a pattern the later pass rejects keeps its own name if nothing
-     could type it: renaming it apart would leave the abstractions below unable
-     to stand in for an arm body that mentions it, and the program is reported as
-     an error either way. The rename is kept when the scrutinee's type is merely
-     unknown, since the program may well be sound and reading the shadowed
-     constant would prove the wrong thing. *)
-  let pat, subst =
-    List.fold_left (fun (pat, subst) (id, ipos, fresh) ->
-      if rejected && Ctx.lookup_ty ctx fresh |> Option.is_none then
-        (AH.rename_pat_var fresh id pat, subst)
-      else (pat, (id, A.Ident (ipos, fresh)) :: subst)
-    ) (pat, []) renamed
-  in
-  (ctx, pat, subst)
+  match scrut with
+  | Known scrut_ty ->
+    (match Chk.bind_pattern_ty ctx scrut_ty pat with
+    | Ok (ctx, _) -> ctx
+    | Error _ -> bind_from_pattern ctx pat)
+  | Illtyped | Unknown -> bind_from_pattern ctx pat
 
 (* What can be learnt about a match scrutinee's type before the nodes its own
    subexpressions need are generated. *)
@@ -747,7 +687,7 @@ let covered_ty ctx ty position =
     |> Fun.flip Option.bind (fun flds -> List.nth_opt flds i)
     |> Option.map snd
   | TupleType (_, tys), Component i -> List.nth_opt tys i
-  | (ArrayType (_, (ty, _)) | Set (_, ty) | Map (_, _, ty)), Element -> Some ty
+  | (ArrayType (_, (ty, _)) | Set (_, _, ty) | Map (_, _, _, ty)), Element -> Some ty
   | Set _, Same -> Some ty
   | _, _ -> None
 
@@ -766,6 +706,11 @@ let replaced dead c =
     | AtIndex _, AtField _ | AtField _, AtIndex _ -> false
   ) dead
 
+(* The value of an integer literal that fits in an int *)
+let const_int_value e =
+  Option.bind (AH.get_const_num_value e) (fun n ->
+    try Some (Numeral.to_int n) with Failure _ -> None)
+
 (* The component an update of a value of type ty writes, and the position its
    new value takes in that value. An identifier index names a field when the
    value is a record, and a key or an index otherwise; a component of a tuple
@@ -773,7 +718,7 @@ let replaced dead c =
    single component is named, as for a set insertion. *)
 let updated_at ctx ty idx =
   let at_index k =
-    let n = AH.get_const_num_value k in
+    let n = const_int_value k in
     match base_ty ctx ty, n with
     | A.TupleType _, Some i -> Some (AtIndex n, Component i)
     | A.TupleType _, None -> None
@@ -824,7 +769,7 @@ let rec covered_constructions ctx nname ty e =
   (* Every element of the array is a copy of the value, so an obligation of ty
      covers it; an empty array holds none of it *)
   | ArrayConstr (_, e, len) -> (
-    match AH.get_const_num_value len with
+    match const_int_value len with
     | Some n when n > 0 -> under Element e
     | Some _ | None -> []
   )
@@ -1017,8 +962,8 @@ fun ?(bound = Ctx.SI.empty) ctx nname ty ->
   | TupleType (_, tys) | GroupType (_, tys) -> List.iter r tys
   | RecordType (_, _, tis) -> List.iter (fun (_, _, ty) -> r ty) tis
   | ArrayType (_, (ty, len)) -> r ty; hoist_in_const_expr ~bound ctx nname len
-  | TArr (_, ty1, ty2) | Map (_, ty1, ty2) -> r ty1; r ty2
-  | Set (_, ty) -> r ty
+  | TArr (_, ty1, ty2) | Map (_, _, ty1, ty2) -> r ty1; r ty2
+  | Set (_, _, ty) -> r ty
   | RefinementType (_, (_, id, ty), e) ->
     r ty;
     hoist_in_const_expr ~bound:(Ctx.SI.add id bound) (Ctx.remove_const ctx id) nname e
@@ -1041,8 +986,8 @@ let rec ty_names_of_type ty =
   | TupleType (_, tys) | GroupType (_, tys) -> union_all (List.map r tys)
   | RecordType (_, _, tis) -> union_all (List.map (fun (_, _, ty) -> r ty) tis)
   | ArrayType (_, (ty, len)) -> Ctx.SI.union (r ty) (ty_names_of_expr len)
-  | TArr (_, ty1, ty2) | Map (_, ty1, ty2) -> Ctx.SI.union (r ty1) (r ty2)
-  | Set (_, ty) -> r ty
+  | TArr (_, ty1, ty2) | Map (_, _, ty1, ty2) -> Ctx.SI.union (r ty1) (r ty2)
+  | Set (_, _, ty) -> r ty
   | RefinementType (_, (_, _, ty), e) -> Ctx.SI.union (r ty) (ty_names_of_expr e)
   | ADT (_, _, ctors) ->
     union_all (List.map (fun (_, flds) ->
@@ -1098,13 +1043,13 @@ fun ?(bound = Ctx.SI.empty) ctx node_name fun_ids ty ->
   | Int _ | Bool _ | Real _ | SBitVector _ | UBitVector _ 
   | EnumType _ | AbstractType _ 
   | UserType _ | History _ -> ty, [] 
-  | Map (p, kt, vt) -> 
+  | Map (p, inf, kt, vt) -> 
     let kt, gen_nodes1 = r kt in 
     let vt, gen_nodes2 = r vt in
-    Map (p, kt, vt), gen_nodes1 @ gen_nodes2
-  | Set (p, ty) ->
+    Map (p, inf, kt, vt), gen_nodes1 @ gen_nodes2
+  | Set (p, inf, ty) ->
     let ty, gen_nodes = r ty in
-    Set (p, ty), gen_nodes  
+    Set (p, inf, ty), gen_nodes  
   | ArrayType (p, (ty, len)) ->
     let ty, gen_nodes1 = r ty in
     let len, gen_nodes2 = desugar_expr ~insert:false ~bound ctx node_name fun_ids len in
@@ -1455,21 +1400,17 @@ fun ?(insert = true) ?(bound = Ctx.SI.empty) ?(quant = Ctx.SI.empty) ?(index = C
        its own subexpressions need are generated and while its type can still be
        inferred. *)
     let scrut_ty = scrutinee_type ctx node_name e in
-    let arms = List.map (fun (pat, arm_e) -> resolve_arm ctx scrut_ty pat, arm_e) arms in
+    let arms = List.map (fun (pat, arm_e) -> pat, resolve_arm ctx scrut_ty pat, arm_e) arms in
     let invariant = guard_is_time_invariant ctx quant index varying e in
     let e, gen_nodes1 = rec_call e in
-    let arms, gen_nodes2 = List.map (fun ((arm_ctx, pat, subst), arm_e) ->
-      let arm_e = AH.apply_subst_in_expr subst arm_e in
-      (* A pattern variable shadows a quantified variable of the same name.
-         Type checking has not run yet, so a variable pattern naming a nullary
-         constructor is not a binder (see [resolve_arm]). *)
+    let arms, gen_nodes2 = List.map (fun (pat, arm_ctx, arm_e) ->
+      (* Type checking has not run yet, so a variable pattern naming a nullary
+         constructor is not a binder *)
       let pat_vars =
         AH.pat_bound_vars_with_pos pat |> List.map fst
         |> List.filter (fun id -> Ctx.lookup_constructor ctx id |> Option.is_none)
         |> Ctx.SI.of_list
       in
-      let quant = Ctx.SI.diff quant pat_vars in
-      let index = Ctx.SI.diff index pat_vars in
       let varying = Ctx.SI.union varying pat_vars in
       let arm_e, gen_nodes =
         (* An arm is evaluated only where the scrutinee matches its pattern *)
@@ -1963,8 +1904,7 @@ fun ?(guarded = false) ctx node_name fun_ids ni ->
     let scrut_ty = scrutinee_type ctx node_name scrut in
     let arms, gen_nodes1 =
       List.map (fun (p, items) ->
-        let arm_ctx, p, subst = resolve_arm ctx scrut_ty p in
-        let items = List.map (AH.apply_subst_in_node_item subst) items in
+        let arm_ctx = resolve_arm ctx scrut_ty p in
         let items, gn = List.map (process_branch_item arm_ctx) items |> List.split in
         (p, List.flatten items), List.flatten gn) arms
       |> List.split
@@ -2239,11 +2179,8 @@ let gen_nodes: Ctx.tc_context -> A.declaration list
 fun ctx decls ->
   deferred_errors := [];
   param_tys := NI.Map.empty;
-  HString.HStringHashtbl.reset renamed_binders;
   Fun.protect
-    ~finally:(fun () ->
-      deferred_errors := []; param_tys := NI.Map.empty;
-      HString.HStringHashtbl.reset renamed_binders)
+    ~finally:(fun () -> deferred_errors := []; param_tys := NI.Map.empty)
   @@ fun () ->
   try
     let decls = gen_nodes_of_decls ctx decls in

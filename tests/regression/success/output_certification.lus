@@ -1,0 +1,9 @@
+-- A model to certify, whose output has to stay parseable (#1910). The
+-- property is a variable so that jKind, which generates the observer of the
+-- front end, accepts the model too.
+node main(x: int) returns (y: int; ok: bool);
+let
+  y = 0 -> pre y + 1;
+  ok = y >= 0;
+  --%PROPERTY ok;
+tel

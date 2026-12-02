@@ -232,16 +232,24 @@ let of_decimal_string s =
   (* Scan exponent part and add to buffer *)
   let rec scan_exp start_pos pos = 
 
-    (* Terminate at end of string *)
-    if (start_pos + pos) >= String.length s then () else
+    (* Terminate at end of string, failing if the exponent has no
+       digits, as in 1e, 1.e or 1.e+, rather than reading the exponent
+       as zero *)
+    if (start_pos + pos) >= String.length s then
+      (if not (String.exists (function '0'..'9' -> true | _ -> false)
+                 (Buffer.contents exp_buf)) then
+         raise
+           (Invalid_argument
+              (Format.sprintf "of_string: no digits in exponent of %S" s)))
+    else
 
       (* Get character at current position *)
-      match String.get s (start_pos + pos) with 
+      match String.get s (start_pos + pos) with
 
         (* Allow digits, append to buffer *)
-        | '0'..'9' as c -> 
-          Buffer.add_char exp_buf c; 
-          scan_exp start_pos (succ pos) 
+        | '0'..'9' as c ->
+          Buffer.add_char exp_buf c;
+          scan_exp start_pos (succ pos)
 
         (* Allow sign as the first character, append to buffer *)
         | '-' | '+' as c when pos = 0 -> 
@@ -268,8 +276,10 @@ let of_decimal_string s =
       (* Get character at current position *)
       match String.get s (start_pos + pos) with
 
-        (* Continue parsing exponent part *)
-        | 'E' | 'e' when pos > 0 -> scan_exp (start_pos + (succ pos)) 0
+        (* Continue parsing exponent part, after at least one digit in
+           the fractional part or in the integer part, as in 1.e5 *)
+        | 'E' | 'e' when pos > 0 || Buffer.length int_buf > 0 ->
+          scan_exp (start_pos + (succ pos)) 0
 
         (* Allow digits, append to buffer *)
         | '0'..'9' as c -> 
@@ -287,6 +297,15 @@ let of_decimal_string s =
 
   in
 
+  (* Sign of the number, taken from an optional first character. It is
+     not part of the integer part, which may be zero, as in -0.5 *)
+  let negative = String.length s > 0 && s.[0] = '-' in
+
+  (* Position of the first character after the sign *)
+  let start =
+    if String.length s > 0 && (s.[0] = '-' || s.[0] = '+') then 1 else 0
+  in
+
   (* Scan integer part and add to buffer *)
   let rec scan_int pos = 
 
@@ -300,15 +319,10 @@ let of_decimal_string s =
         | '.' -> scan_frac (succ pos) 0
 
         (* Continue parsing exponent part *)
-        | 'E' | 'e'  when pos > 0 -> scan_exp (succ pos) 0
+        | 'E' | 'e'  when pos > start -> scan_exp (succ pos) 0
 
         (* Allow digits, append to buffer *)
         | '0'..'9' as c -> 
-          Buffer.add_char int_buf c; 
-          scan_int (succ pos) 
-
-        (* Allow sign as the first character, append to buffer *)
-        | '-' | '+' as c when pos = 0 -> 
           Buffer.add_char int_buf c; 
           scan_int (succ pos) 
 
@@ -323,8 +337,15 @@ let of_decimal_string s =
 
   in
 
-  (* Scan string into buffers starting at the first character *)
-  scan_int 0;
+  (* Scan string into buffers starting after the sign *)
+  scan_int start;
+
+  (* Fail if there are no digits in the integer or the fractional part,
+     as in -, -. or -e5, rather than reading the number as zero *)
+  if Buffer.length int_buf = 0 && Buffer.length frac_buf = 0 then
+    raise
+      (Invalid_argument
+         (Format.sprintf "of_string: no digits in %S" s));
 
   (* Convert integer buffer to numeral, default to zero if empty *)
   let int_num = 
@@ -367,15 +388,10 @@ let of_decimal_string s =
 
     Num.mult_num
     
-      (* Mantissa 
-         
-         Fractional part has sign of integer part *)
-      ((if Num.sign_num int_num < 0 then Num.sub_num else Num.add_num)
-      
-         (* Integer part *)
-         int_num
-         
-         frac)
+      (* Mantissa: integer and fractional part, with the sign of the
+         number *)
+      (let m = Num.add_num int_num frac in
+       if negative then Num.minus_num m else m)
 
       exp
 

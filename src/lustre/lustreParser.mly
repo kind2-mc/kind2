@@ -87,6 +87,8 @@ let mk_span start_pos end_pos =
 %token HISTORY
 %token MAP
 %token SET
+%token IMAP
+%token ISET
     
 (* Tokens for arrays *)
 (* %token ARRAY *)
@@ -449,7 +451,8 @@ lustre_type:
     INT 
     { 
       let p = mk_pos $startpos in 
-      let id = HString.mk_hstring "id" in (
+      (* A binder no source name can be captured by, which displays as "id" *)
+      let id = LustreAstHelpers.fresh_bound_ident (HString.mk_hstring "id") in (
       match l, u with 
       | Some l, Some u -> 
         let l = A.CompOp (p, A.Lte, l, A.Ident (p, id)) in 
@@ -466,9 +469,13 @@ lustre_type:
       ) 
     }
   | SET; LT; ty = lustre_type; GT; 
-    { A.Set (mk_pos $startpos, ty) }
+    { A.Set (mk_pos $startpos, false, ty) }
   | MAP; LT; ty1 = lustre_type; comma_or_semicolon; ty2 = lustre_type; GT
-    { A.Map (mk_pos $startpos, ty1, ty2) }
+    { A.Map (mk_pos $startpos, false, ty1, ty2) }
+  | ISET; LT; ty = lustre_type; GT; 
+    { A.Set (mk_pos $startpos, true, ty) }
+  | IMAP; LT; ty1 = lustre_type; comma_or_semicolon; ty2 = lustre_type; GT
+    { A.Map (mk_pos $startpos, true, ty1, ty2) }
 
   (* User-defined type *)
   | s = ident; ps = type_static_params { A.UserType (mk_pos $startpos, ps, s) }

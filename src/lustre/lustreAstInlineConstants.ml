@@ -79,9 +79,13 @@ let error_message kind = match kind with
 let inline_error pos kind = Error (`LustreAstInlineConstantsError (pos, kind))
 (** [type_error] returns an [Error] of [tc_result] *)
                       
-let int_value_of_const: LA.expr -> (int, [> error]) result =
+(* Integer constants are evaluated with arbitrary precision, as Lustre
+   integers are unbounded: evaluating them with native integers would wrap
+   around on overflow, and fold an expression to a value other than the one
+   the SMT solver computes for it *)
+let int_value_of_const: LA.expr -> (Numeral.t, [> error]) result =
   function
-  | LA.Const (_, LA.Num n) -> R.ok (n |> HString.string_of_hstring |> int_of_string)
+  | LA.Const (_, LA.Num n) -> R.ok (n |> HString.string_of_hstring |> Numeral.of_string)
   | e -> inline_error (LH.pos_of_expr e) (ConstantMustBeInt e) 
 
 let bool_value_of_const: LA.expr -> (bool, [> error]) result =
@@ -90,20 +94,8 @@ let bool_value_of_const: LA.expr -> (bool, [> error]) result =
   | LA.Const (_, LA.False) -> R.ok false                             
   | e -> inline_error (LH.pos_of_expr e) (ConstantMustBeBool e)
 
-(* Euclidean division and remainder, the semantics of 'div' and 'mod' on
-   integers in SMT-LIB and hence in Kind 2: the remainder is always
-   non-negative, so the quotient is rounded towards negative infinity for a
-   positive divisor and towards positive infinity for a negative one. OCaml's
-   native operators round the quotient towards zero and give the remainder
-   the sign of the dividend, as C does; evaluating a constant with them would
-   disagree with what the SMT solver computes for the same expression. *)
-let euclidean_div a b =
-  let q = a / b in
-  if a mod b < 0 then (if b > 0 then q - 1 else q + 1) else q
-
-let euclidean_mod a b =
-  let r = a mod b in
-  if r < 0 then r + abs b else r
+let numeral_const pos v =
+  LA.Const (pos, LA.Num (v |> Numeral.string_of_numeral |> HString.mk_hstring))
 
 let lift_bool: bool -> LA.constant = function
   | true -> LA.True
@@ -129,7 +121,7 @@ let rec is_map ctx = function
   | LA.StructUpdate (_, e, _, _) -> is_map ctx e
   | _ -> false
 
-let rec eval_int_expr: TC.tc_context -> LA.expr -> (int, [> error]) result = fun ctx ->
+let rec eval_int_expr: TC.tc_context -> LA.expr -> (Numeral.t, [> error]) result = fun ctx ->
   function
   | LA.Ident (pos, i) ->
      (match (TC.lookup_const ctx i) with
@@ -153,7 +145,7 @@ let rec eval_int_expr: TC.tc_context -> LA.expr -> (int, [> error]) result = fun
 and eval_int_unary_op ctx pos op e1 =
   eval_int_expr ctx e1 >>= fun v1 ->
   match op with
-  | LA.Uminus -> R.ok (-v1)
+  | LA.Uminus -> R.ok (Numeral.neg v1)
   | _ -> inline_error pos (UnaryMustBeInt (LA.UnaryOp (pos, op, e1)))
 
 and eval_bool_unary_op ctx pos op e1 =
@@ -163,18 +155,23 @@ and eval_bool_unary_op ctx pos op e1 =
   | _ -> inline_error pos (UnaryMustBeBool (LA.UnaryOp (pos, op, e1)))
 
 and eval_int_binary_op: TC.tc_context -> Lib.position -> LA.binary_operator
-                        -> LA.expr -> LA.expr -> (int, [> error]) result =
+                        -> LA.expr -> LA.expr -> (Numeral.t, [> error]) result =
   fun ctx pos bop e1 e2 ->
   eval_int_expr ctx e1 >>= fun v1 ->
   eval_int_expr ctx e2 >>= fun v2 ->
   match bop with
-  | Plus -> R.ok (v1 + v2)
-  | Times -> R.ok (v1 * v2)
-  | Minus -> R.ok (v1 - v2)
-  | IntDiv | Mod when v2 = 0 ->
+  | Plus -> R.ok (Numeral.add v1 v2)
+  | Times -> R.ok (Numeral.mult v1 v2)
+  | Minus -> R.ok (Numeral.sub v1 v2)
+  | IntDiv | Mod when Numeral.equal v2 Numeral.zero ->
     inline_error pos (DivisionByZero (LA.BinaryOp (pos, bop, e1, e2)))
-  | IntDiv -> R.ok (euclidean_div v1 v2)
-  | Mod -> R.ok (euclidean_mod v1 v2)
+  (* Euclidean division and remainder, the semantics of 'div' and 'mod' on
+     integers in SMT-LIB and hence in Kind 2, are the ones of [Numeral.div]
+     and [Numeral.rem]: the remainder is always non-negative, so the quotient
+     is rounded towards negative infinity for a positive divisor and towards
+     positive infinity for a negative one *)
+  | IntDiv -> R.ok (Numeral.div v1 v2)
+  | Mod -> R.ok (Numeral.rem v1 v2)
   | _ -> inline_error pos (BinaryMustBeInt (LA.BinaryOp (pos, bop, e1, e2)))
 (** try and evalutate binary op expression to int, return error otherwise *)
              
@@ -223,7 +220,7 @@ and eval_bool_ternary_op: TC.tc_context -> Lib.position -> LA.ternary_operator
 (** try and evalutate ternary op expression to bool, return error otherwise *)
 
 and eval_int_ternary_op: TC.tc_context -> Lib.position -> LA.ternary_operator
-                     -> LA.expr -> LA.expr -> LA.expr -> (int, [> error]) result
+                     -> LA.expr -> LA.expr -> LA.expr -> (Numeral.t, [> error]) result
   = fun ctx _ top b1 e1 e2 ->
   match top with
   | LA.Ite | LA.LazyIte ->
@@ -240,12 +237,12 @@ and eval_comp_op: TC.tc_context -> LA.comparison_operator
   eval_int_expr ctx e1 >>= fun v1 ->
   eval_int_expr ctx e2 >>= fun v2 ->
   match cop with
-  | Eq -> R.ok (v1 = v2)
-  | Neq -> R.ok (v1 <> v2)
-  | Lte -> R.ok (v1 <= v2)
-  | Lt -> R.ok (v1 < v2)
-  | Gte -> R.ok (v1 >= v2)
-  | Gt -> R.ok (v1 > v2)
+  | Eq -> R.ok (Numeral.equal v1 v2)
+  | Neq -> R.ok (not (Numeral.equal v1 v2))
+  | Lte -> R.ok (Numeral.leq v1 v2)
+  | Lt -> R.ok (Numeral.lt v1 v2)
+  | Gte -> R.ok (Numeral.geq v1 v2)
+  | Gt -> R.ok (Numeral.gt v1 v2)
 (** try and evalutate comparison op expression to bool, return error otherwise *)
 
 (* [keep_oob] is whether an access with a constant index out of the bounds of
@@ -269,11 +266,13 @@ and simplify_index_access ?(keep_oob = false) ctx ?(ind_vars = []) pos e1 idx ki
   match e1' with
   | LA.GroupExpr (_, ArrayExpr, es) ->
      (match (eval_int_expr ctx idx) with
-      | Ok i -> if 0 <= i && i < List.length es then List.nth es i else raise_error ()
+      | Ok i ->
+        if Numeral.(leq zero i && lt i (of_int (List.length es)))
+        then List.nth es (Numeral.to_int i) else raise_error ()
       | Error _ -> LA.IndexAccess (pos, e1', idx', kind))
   | LA.ArrayConstr (_, v, s) ->
      (match (eval_int_expr ctx idx), (eval_int_expr ctx s) with
-     | Ok i, Ok j -> if 0 <= i && i < j then v else raise_error ()
+     | Ok i, Ok j -> if Numeral.(leq zero i && lt i j) then v else raise_error ()
      | _, _ -> LA.IndexAccess (pos, e1', idx', kind))
   | _ ->
     IndexAccess (pos, e1', idx', kind)
@@ -389,7 +388,7 @@ and simplify_expr ?(keep_oob = false) ?(is_guarded = false) ?(ind_vars = []) ctx
     let e' = LA.UnaryOp (pos, op, e1') in
     (match op with
     | LA.Uminus -> (match eval_int_unary_op ctx pos op e1' with
-      | Ok v -> LA.Const (pos, Num (v |> string_of_int |> HString.mk_hstring))
+      | Ok v -> numeral_const pos v
       | Error _ -> e')
     | LA.Not -> (match eval_bool_unary_op ctx pos op e1' with
       | Ok v -> if v then LA.Const(pos, True) else LA.Const (pos, False)
@@ -422,7 +421,7 @@ and simplify_expr ?(keep_oob = false) ?(is_guarded = false) ?(ind_vars = []) ctx
      let e2' = simplify_expr ~ind_vars ~is_guarded ctx e2 in
      let e' = LA.BinaryOp (pos, bop, e1', e2') in
      (match (eval_int_binary_op ctx pos bop e1' e2') with
-      | Ok v -> LA.Const (pos, Num (v |> string_of_int |> HString.mk_hstring))
+      | Ok v -> numeral_const pos v
       | Error _ -> e')
   | LA.TernaryOp (pos, top, cond, e1, e2) ->
      (match top with
@@ -460,26 +459,16 @@ and simplify_expr ?(keep_oob = false) ?(is_guarded = false) ?(ind_vars = []) ctx
     let es' = List.map (fun e -> simplify_expr ~ind_vars ~is_guarded:false ctx e) es in
     Call (pos, ty_args, i, es')
   | Quantifier (pos, q, tis, e) -> 
-    (* 1. Don't inline constants that are shadowed by quantified vars (by removing these constants from the ctx)
-       2. Perform inlining within tis *)
-    let ctx, tis = List.fold_left (fun (acc_ctx, acc_tis) (p, id, ty) -> 
-      (* The quantified variable is not in scope in its own type *)
-      let acc_ti  = (p, id, inline_constants_of_lustre_type ~ind_vars acc_ctx ty) in 
-      let acc_ctx = TC.remove_const acc_ctx id in 
-      acc_ctx, acc_tis @ [acc_ti] 
-    ) (ctx, []) tis in
+    let tis =
+      List.map (fun (p, id, ty) -> (p, id, inline_constants_of_lustre_type ~ind_vars ctx ty)) tis
+    in
     let e' = simplify_expr ~ind_vars ~is_guarded:false ctx e in
-    (* A free constant left in a binder's type must not resolve to the binder *)
-    let tis, e' = LH.rename_self_referencing_binders tis e' in
     Quantifier (pos, q, tis, e')
   | ArrayComprehension (pos, bs, e) ->
-    (* The sizes are constant expressions, in which the index variables are not
-       in scope; in the body, the index variables shadow the constants *)
     let bs =
       List.map (fun (p, id, n) -> (p, id, simplify_size ~ind_vars ctx n)) bs
     in
     let ids = List.map (fun (_, id, _) -> id) bs in
-    let ctx = List.fold_left TC.remove_const ctx ids in
     let e' = simplify_expr ~ind_vars:(ids @ ind_vars) ~is_guarded:false ctx e in
     ArrayComprehension (pos, bs, e')
   | EmptySet (pos, Some ty) -> 
@@ -489,14 +478,8 @@ and simplify_expr ?(keep_oob = false) ?(is_guarded = false) ?(ind_vars = []) ctx
                     inline_constants_of_lustre_type ~ind_vars ctx vt))
   | Match (pos, e, arms, ty_opt) ->
     let e' = simplify_expr ~ind_vars ~is_guarded ctx e in
-    (* Don't inline constants that are shadowed by an arm's pattern variables
-       (by removing these constants from the ctx) *)
     let arms' = List.map (fun (pat, body) ->
-      let arm_ctx =
-        LH.pat_bound_vars pat |> LA.SI.elements
-        |> List.fold_left TC.remove_const ctx
-      in
-      (pat, simplify_expr ~ind_vars ~is_guarded arm_ctx body)
+      (pat, simplify_expr ~ind_vars ~is_guarded ctx body)
     ) arms in
     Match (pos, e', arms', ty_opt)
   | StructUpdate (p, e, lois, e_opt) -> 
@@ -529,21 +512,20 @@ and inline_constants_of_lustre_type ?(ind_vars = []) ctx ty = match ty with
     let ty' = inline_constants_of_lustre_type ctx ty in
     let expr' = simplify_expr ~ind_vars ctx expr in
     ArrayType (pos, (ty', expr'))
-  | Set (pos, ty) -> 
+  | Set (pos, inf, ty) -> 
     let ty = inline_constants_of_lustre_type ctx ty in 
-    Set (pos, ty)
-  | Map (pos, ty1, ty2) ->
+    Set (pos, inf, ty)
+  | Map (pos, inf, ty1, ty2) ->
     let ty1' = inline_constants_of_lustre_type ctx ty1 in
     let ty2' = inline_constants_of_lustre_type ctx ty2 in
-    Map (pos, ty1', ty2')
+    Map (pos, inf, ty1', ty2')
   | TArr (pos, ty1, ty2) ->
     let ty1' = inline_constants_of_lustre_type ctx ty1 in
     let ty2' = inline_constants_of_lustre_type ctx ty2 in
     TArr (pos, ty1', ty2')
   | RefinementType (pos, (pos2, id, ty), expr) ->
     let ty' = inline_constants_of_lustre_type ctx ty in 
-    (* The bound variable shadows any constant of the same name *)
-    let expr' = simplify_expr ~ind_vars (TC.remove_const ctx id) expr in
+    let expr' = simplify_expr ~ind_vars ctx expr in
     RefinementType (pos, (pos2, id, ty'), expr')
     
   | ADT (pos, name, cons) ->

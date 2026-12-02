@@ -56,6 +56,7 @@
 
 module LA = LustreAst
 module LH = LustreAstHelpers
+module LRB = LustreRenameBinders
 module Ctx = TypeCheckerContext
 module HStringMap = HString.HStringMap
 
@@ -356,11 +357,9 @@ let update_context adt_map ctx =
    variables of a quantifier do *)
 let starts_with_digit s = String.length s > 0 && s.[0] >= '0' && s.[0] <= '9'
 
-(* A bound variable is Kind 2-generated iff its name starts with a digit or with
-   the alpha-renaming prefix ".bound_"; a source identifier can start with neither. *)
-let is_generated_bound_var id =
-  let s = HString.string_of_hstring id in
-  starts_with_digit s || String.starts_with ~prefix:".bound_" s
+(* A bound variable is Kind 2-generated, with no name the user wrote, iff its
+   name starts with a digit; a source identifier cannot *)
+let is_generated_bound_var id = starts_with_digit (HString.string_of_hstring id)
 
 let canonical_var_count = ref 0
 
@@ -430,8 +429,8 @@ let rec default_value ctx adt_map pos ty =
       | Some (LA.UserType (_, _, name')) when HString.equal name' name -> assert false
       | Some link -> default_value ctx adt_map pos link
       | None -> assert false)
-  | LA.Set (_, ty) -> LA.EmptySet (pos, Some ty)
-  | LA.Map (_, kt, vt) -> LA.EmptyMap (pos, Some (kt, vt))
+  | LA.Set (_, _, ty) -> LA.EmptySet (pos, Some ty)
+  | LA.Map (_, _, kt, vt) -> LA.EmptyMap (pos, Some (kt, vt))
   | LA.RefinementType (_, (_, _, inner_ty), _) -> default_value ctx adt_map pos inner_ty
   | LA.History (_, id) ->
     (match Ctx.lookup_ty ctx id with
@@ -514,8 +513,8 @@ and desugar_type pos ctx adt_map ty =
         List.map (fun (fp, fn, ft) -> (fp, fn, ds ft)) fields)
     | LA.ArrayType (p, (t, e)) -> LA.ArrayType (p, (ds t, desugar_expr ctx adt_map e))
     | LA.TArr (p, t1, t2) -> LA.TArr (p, ds t1, ds t2)
-    | LA.Map (p, kt, vt) -> LA.Map (p, ds kt, ds vt)
-    | LA.Set (p, t) -> LA.Set (p, ds t)
+    | LA.Map (p, inf, kt, vt) -> LA.Map (p, inf, ds kt, ds vt)
+    | LA.Set (p, inf, t) -> LA.Set (p, inf, ds t)
     | LA.RefinementType _ -> assert false (* handled above *)
     | LA.ADT _ -> assert false (* unreachable: handled above *)
 
@@ -581,8 +580,8 @@ and mk_is_default ctx adt_map pos expr ty =
   in
   let ty = desugar_type pos ctx adt_map ty in
   match ty with
-  | LA.Set (_, kt) -> empty LA.Set kt
-  | LA.Map (_, kt, _) -> empty LA.Map kt
+  | LA.Set (_, _, kt) -> empty LA.Set kt
+  | LA.Map (_, _, kt, _) -> empty LA.Map kt
   | _ ->
     match over_components ctx adt_map pos mk expr ty with
     | Some cs -> cs
@@ -636,8 +635,8 @@ and mk_canonical_exprs ctx adt_map pos expr ty =
         ) (mk_is_default ctx adt_map pos fexpr ftype)
         @ mk fexpr ftype
     ) fields
-  | LA.Set (_, kt) -> only_canonical_keys LA.Set kt
-  | LA.Map (_, kt, vt) ->
+  | LA.Set (_, _, kt) -> only_canonical_keys LA.Set kt
+  | LA.Map (_, _, kt, vt) ->
     let values =
       let k = fresh_canonical_var () in
       let ke = LA.Ident (pos, k) in
@@ -978,17 +977,14 @@ let tag_equality_as_tester adt_map e1 e2 =
 
 
 (* Canonical string key for a refinement type, used to recognize a refinement
-   type as an instance of a named refinement synonym for display.  The bound
-   variable is renamed to a fixed placeholder so that alpha-equivalent
-   refinements share a key; positions are ignored by the pretty-printer.
+   type as an instance of a named refinement synonym for display.  Its binders
+   are numbered canonically, so that exactly the alpha-equivalent refinements
+   share a key; positions are ignored by the pretty-printer.
    Returns None for non-refinement types. *)
 let ref_type_canonical_key ty =
   match ty with
-  | LA.RefinementType (_, (_, id, base), pred) ->
-    let placeholder = LA.Ident (Lib.dummy_pos, HString.mk_hstring "$refvar") in
-    let pred = LH.substitute_naive id placeholder pred in
-    Some (Format.asprintf "%a | %a"
-            LA.pp_print_lustre_type base LA.pp_print_expr pred)
+  | LA.RefinementType _ ->
+    Some (Format.asprintf "%a" LA.pp_print_lustre_type (LRB.canon_names_type ty))
   | _ -> None
 
 (* Rewrite a desugared expression back toward source-level ADT syntax so that
@@ -999,9 +995,10 @@ let ref_type_canonical_key ty =
      - tag equalities "e.<Type>_tag = Ctor" become testers "Ctor?(e)";
      - the always-true discriminant range constraints introduced by enum
        subrange generation ("FirstCtor <= e.<Type>_tag <= LastCtor") are dropped;
-     - generated bound-variable names ("69_index") are renamed to "$1", "$2", ...,
-       numbered locally within this formula.  The "$" prefix is not a legal source
-       identifier, so these names cannot clash with any variable in the expression;
+     - generated bound-variable names ("69_index"), alpha-renamed or not, are
+       renamed to "$1", "$2", ..., numbered locally within this formula.  The "$"
+       prefix is not a legal source identifier, so these names cannot clash with
+       any variable in the expression;
      - a refinement type matching a named refinement synonym is rendered by name
        (see [ref_type_names] / [ref_type_canonical_key]) rather than its expansion.
    This is the partial inverse of desugar_expr for display purposes. *)
@@ -1034,8 +1031,8 @@ let rewrite_as_adt_terms ref_type_names adt_map expr =
     | LA.GroupType (pos, ts) -> LA.GroupType (pos, List.map rewrite_type ts)
     | LA.ArrayType (pos, (t, e)) -> LA.ArrayType (pos, (rewrite_type t, r e))
     | LA.TArr (pos, t1, t2) -> LA.TArr (pos, rewrite_type t1, rewrite_type t2)
-    | LA.Map (pos, kt, vt) -> LA.Map (pos, rewrite_type kt, rewrite_type vt)
-    | LA.Set (pos, t) -> LA.Set (pos, rewrite_type t)
+    | LA.Map (pos, inf, kt, vt) -> LA.Map (pos, inf, rewrite_type kt, rewrite_type vt)
+    | LA.Set (pos, inf, t) -> LA.Set (pos, inf, rewrite_type t)
     | LA.RefinementType (pos, (p2, id, t), e) ->
       (* Collapse to the named refinement synonym when the type matches one
           unambiguously. Distinct synonyms can share a canonical key (e.g. two
@@ -1138,7 +1135,7 @@ let rewrite_as_adt_terms ref_type_names adt_map expr =
     let subst, idents =
       List.fold_left_map (fun subst (ip, id, ty) ->
         let ty = rewrite_type ty in
-        if is_generated_bound_var id then begin
+        if is_generated_bound_var (LA.original_name id) then begin
           incr counter;
           let nid = HString.mk_hstring ("$" ^ string_of_int !counter) in
           ((id, nid) :: subst, (ip, nid, ty))
@@ -1157,5 +1154,7 @@ let rewrite_as_adt_terms ref_type_names adt_map expr =
   in
   go expr
 
+(* An alpha-renamed binder prints as the name the user wrote *)
 let string_of_expr_as_source ?(ref_type_names = []) adt_map expr =
-  LA.string_of_expr (rewrite_as_adt_terms ref_type_names adt_map expr)
+  rewrite_as_adt_terms ref_type_names adt_map expr
+  |> LRB.restore_names_expr |> LA.string_of_expr

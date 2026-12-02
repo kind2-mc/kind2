@@ -92,9 +92,9 @@ let rec fold_lustre_ty ?(into_ty_args = false) f init op ty =
     List.fold_left (fun acc (_, _, ty) -> 
       op acc (r ty) 
     ) init tis
-  | Map (_, kt, vt) -> op (r kt) (r vt)
+  | Map (_, _, kt, vt) -> op (r kt) (r vt)
   | TArr (_, ty1, ty2) -> op (r ty1) (r ty2)
-  | Set (_, ty) -> r ty
+  | Set (_, _, ty) -> r ty
   | ArrayType (_, (ty, e)) 
   | RefinementType (_, (_, _, ty), e) -> 
     op (r ty) (f e)
@@ -110,8 +110,8 @@ let rec map_lustre_ty f ty =
   | EnumType _ | AbstractType _ -> ty
   | History _ -> ty 
   | UserType (p, args, id) -> UserType (p, List.map r args, id)
-  | Map (p, kt, vt) -> Map (p, r kt, r vt)
-  | Set (p, ty) -> Set (p, r ty)
+  | Map (p, inf, kt, vt) -> Map (p, inf, r kt, r vt)
+  | Set (p, inf, ty) -> Set (p, inf, r ty)
   | ArrayType (p, (ty, len)) -> ArrayType (p, (r ty, f len))
   | TArr (p, ty1, ty2) -> TArr (p, r ty1, r ty2)
   | GroupType (p, tys) -> 
@@ -132,9 +132,9 @@ let rec contains_subtype_satisfying p ty =
   | Int _ | Bool _ | Real _ | SBitVector _ | UBitVector _ 
   | EnumType _ | AbstractType _ 
   | UserType _ | History _ -> p ty 
-  | Map (_, kt, vt) -> 
+  | Map (_, _, kt, vt) -> 
     p ty || r kt || r vt 
-  | Set (_, ty') -> p ty || r ty' 
+  | Set (_, _, ty') -> p ty || r ty' 
   | ArrayType (_, (ty', _)) -> 
     p ty || r ty'
   | TArr (_, ty1, ty2) -> 
@@ -388,15 +388,12 @@ let rec rename_pat_var id id' = function
 
 let bound_rename_counter = ref 0
 
-(* A fresh name for an alpha-renamed binder. The leading '.' cannot occur in a
-   source identifier, so the name cannot collide and prints as "$n". *)
+(* A fresh name ".bound_<orig>_<n>" for a binder whose user-written name is <orig>.
+   No source identifier starts with '.', so the name cannot collide. *)
 let fresh_bound_ident id =
   incr bound_rename_counter;
-  let base = HString.string_of_hstring id in
-  let base =
-    if String.starts_with ~prefix:".bound_" base then base else ".bound_" ^ base
-  in
-  HString.mk_hstring (Format.sprintf "%s_%d" base !bound_rename_counter)
+  let base = HString.string_of_hstring (original_name id) in
+  HString.mk_hstring (Format.sprintf "%s%s_%d" bound_prefix base !bound_rename_counter)
 
 (* A binder must be renamed before sigma is pushed under it when some
    substitution that actually fires in e would move a free occurrence of the
@@ -595,8 +592,8 @@ and subst_in_type_exprs sigma ty =
   | Int _ | Bool _ | Real _ | SBitVector _ | UBitVector _
   | EnumType _ | AbstractType _ | History _ -> ty
   | UserType (p, ty_args, id) -> UserType (p, List.map r ty_args, id)
-  | Map (p, kt, vt) -> Map (p, r kt, r vt)
-  | Set (p, ty) -> Set (p, r ty)
+  | Map (p, inf, kt, vt) -> Map (p, inf, r kt, r vt)
+  | Set (p, inf, ty) -> Set (p, inf, r ty)
   | ArrayType (p, (ty, len)) -> ArrayType (p, (r ty, apply_subst_in_expr sigma len))
   | TArr (p, ty1, ty2) -> TArr (p, r ty1, r ty2)
   | GroupType (p, tys) -> GroupType (p, List.map r tys)
@@ -796,9 +793,9 @@ and apply_type_subst_in_type: (index * lustre_type) list -> lustre_type -> lustr
     TupleType(pos, List.map (apply_type_subst_in_type sigma) tys)
   | GroupType(pos, tys) -> 
     GroupType(pos, List.map (apply_type_subst_in_type sigma) tys)
-  | Set(pos, ty) -> Set(pos, apply_type_subst_in_type sigma ty)
-  | Map(pos, ty1, ty2) -> 
-    Map(pos, apply_type_subst_in_type sigma ty1, apply_type_subst_in_type sigma ty2)
+  | Set (pos, inf, ty) -> Set (pos, inf, apply_type_subst_in_type sigma ty)
+  | Map (pos, inf, ty1, ty2) -> 
+    Map (pos, inf, apply_type_subst_in_type sigma ty1, apply_type_subst_in_type sigma ty2)
   | TArr(pos, ty1, ty2) ->
     TArr(pos, apply_type_subst_in_type sigma ty1, apply_type_subst_in_type sigma ty2)
   | RecordType (pos, name, tis) -> 
@@ -828,9 +825,9 @@ let rec apply_subst_in_type sigma = function
     TupleType(pos, List.map (apply_subst_in_type sigma) tys)
   | GroupType(pos, tys) -> 
     GroupType(pos, List.map (apply_subst_in_type sigma) tys)
-  | Set (pos, ty) -> Set (pos, apply_subst_in_type sigma ty)
-  | Map(pos, ty1, ty2) -> 
-    Map(pos, apply_subst_in_type sigma ty1, apply_subst_in_type sigma ty2)
+  | Set (pos, inf, ty) -> Set (pos, inf, apply_subst_in_type sigma ty)
+  | Map (pos, inf, ty1, ty2) -> 
+    Map (pos, inf, apply_subst_in_type sigma ty1, apply_subst_in_type sigma ty2)
   | TArr(pos, ty1, ty2) ->
     TArr(pos, apply_subst_in_type sigma ty1, apply_subst_in_type sigma ty2)
   | RecordType (pos, name, tis) -> 
@@ -1491,8 +1488,8 @@ and vars_of_type ?(into_ty_args = false) ty =
     let vars1 = SI.diff (vars_without_node_call_ids e) (SI.singleton id) in 
     let vars2 = vars_of_type ty in 
     SI.union vars1 vars2
-  | Set (_, ty) -> vars_of_type ty
-  | Map (_, ty1, ty2)
+  | Set (_, _, ty) -> vars_of_type ty
+  | Map (_, _, ty1, ty2)
   | TArr (_, ty1, ty2) -> SI.union (vars_of_type ty1) (vars_of_type ty2)
   | History (_, id) -> SI.singleton id 
   | UserType (_, ty_args, _) ->
@@ -1656,19 +1653,6 @@ let rec vars_of_struct_item = function
   | FieldSelection (_, i, _)
   | ArraySliceStructItem (_, i, _)
   | ArrayDef (_, i, _) -> SI.singleton i
-
-(* Renames each quantified variable whose name a binder type of the same
-   quantifier mentions, where the quantified variable is not in scope *)
-let rename_self_referencing_binders ?(expand = Fun.id) tis e =
-  let mentioned =
-    List.fold_left (fun acc (_, _, ty) -> SI.union acc (vars_of_type (expand ty))) SI.empty tis
-  in
-  List.fold_right (fun (p, i, ty) (tis, e) ->
-    if SI.mem i mentioned then
-      let fresh = fresh_bound_ident i in
-      ((p, fresh, ty) :: tis, apply_subst_in_expr [(i, Ident (p, fresh))] e)
-    else ((p, i, ty) :: tis, e)
-  ) tis ([], e)
 
 let rec defined_vars_with_pos = function
   | Body (Equation (_, StructDef (_, ss), _)) -> List.flatten (List.map vars_of_struct_item_with_pos ss)
@@ -1964,21 +1948,41 @@ let sort_idents: ident list -> ident list = fun ids ->
   List.sort (fun i1 i2 -> HString.compare i1 i2) ids
 (** sort typed identifiers *)
 
-(* Structural equality of match patterns, used by syn_expr_equal *)
-let rec syn_pattern_equal p1 p2 =
-  match p1, p2 with
-  | VarPat (_, x), VarPat (_, y) -> HString.equal x y
-  | Pat (_, x, xs), Pat (_, y, ys) ->
-    HString.equal x y
-    && List.length xs = List.length ys
-    && List.for_all2 syn_pattern_equal xs ys
-  | VarPat _, Pat _ | Pat _, VarPat _ -> false
+(* Whether x and y name the same variable, where env pairs the binders in scope
+   of either expression compared, innermost first *)
+let alpha_ident_equal env x y =
+  match List.find_opt (fun (a, b) -> HString.equal a x || HString.equal b y) env with
+  | Some (a, b) -> HString.equal a x && HString.equal b y
+  | None -> HString.equal x y
 
-let rec syn_expr_equal depth_limit x y : (bool, unit) result =
+let is_renamed_binder i =
+  String.starts_with ~prefix:bound_prefix (HString.string_of_hstring i)
+
+(* Structural equality of match patterns up to the renaming of their variables,
+   with env extended by the pairs of variables they bind. A variable pattern
+   that is not alpha-renamed may be a nullary constructor, so it must match by
+   name. *)
+let rec syn_pattern_equal env p1 p2 =
+  match p1, p2 with
+  | VarPat (_, x), VarPat (_, y) ->
+    if is_renamed_binder x && is_renamed_binder y then Some ((x, y) :: env)
+    else if HString.equal x y then Some env
+    else None
+  | Pat (_, x, xs), Pat (_, y, ys) ->
+    if HString.equal x y && List.length xs = List.length ys then
+      List.fold_left2 (fun env p1 p2 ->
+        Option.bind env (fun env -> syn_pattern_equal env p1 p2)) (Some env) xs ys
+    else None
+  | VarPat _, Pat _ | Pat _, VarPat _ -> None
+
+(* Structural equality of expressions and types up to the renaming of bound
+   variables *)
+
+let rec syn_expr_equal ?(env = []) depth_limit x y : (bool, unit) result =
   let (>>=) = Res.(>>=) in
-  let rec r depth x y =
+  let rec r env depth x y =
     let rlist xl yl = if List.length xl = List.length yl then
-        List.map2 (fun x y -> r (depth + 1) x y) xl yl
+        List.map2 (fun x y -> r env (depth + 1) x y) xl yl
       else [Ok (false)]
     in
     let join l = List.fold_left
@@ -1988,7 +1992,7 @@ let rec syn_expr_equal depth_limit x y : (bool, unit) result =
     in
     if Lib.is_some depth_limit && depth > Lib.get depth_limit then Error ()
     else match x, y with
-    | Ident (_, x), Ident (_, y) -> Ok (HString.equal x y)
+    | Ident (_, x), Ident (_, y) -> Ok (alpha_ident_equal env x y)
     | ModeRef (_, x), ModeRef (_, y) ->
       let t = if List.length x = List.length y then
           List.fold_left2 (fun a x y -> a && HString.equal x y) false x y
@@ -2006,33 +2010,33 @@ let rec syn_expr_equal depth_limit x y : (bool, unit) result =
         | Selector (_, _, xc), Selector (_, _, yc) -> HString.equal xc yc
         | RecordField, Selector _ | Selector _, RecordField -> false
       in
-      r (depth + 1) xe ye >>= fun e -> Ok (e && HString.equal xi yi && pk_equal)
+      r env (depth + 1) xe ye >>= fun e -> Ok (e && HString.equal xi yi && pk_equal)
     | Const (_, True), Const(_, True) -> Ok (true)
     | Const (_, False), Const (_, False) -> Ok (true)
     | Const (_, Num x), Const (_, Num y) -> Ok (HString.equal x y)
     | Const (_, Dec x), Const (_, Dec y) -> Ok (HString.equal x y)
     | UnaryOp (_, xop, xe), UnaryOp (_, yop, ye) ->
-      r (depth + 1) xe ye >>= fun e -> Ok (e && xop = yop)
+      r env (depth + 1) xe ye >>= fun e -> Ok (e && xop = yop)
     | BinaryOp (_, xop, xe1, xe2), BinaryOp (_, yop, ye1, ye2) ->
-      r (depth + 1) xe1 ye1 >>= fun e1 ->
-      r (depth + 1) xe2 ye2 >>= fun e2 ->
+      r env (depth + 1) xe1 ye1 >>= fun e1 ->
+      r env (depth + 1) xe2 ye2 >>= fun e2 ->
       Ok (e1 && e2 && xop = yop)
     | TernaryOp (_, xop, xe1, xe2, xe3), TernaryOp (_, yop, ye1, ye2, ye3) ->
-      r (depth + 1) xe1 ye1 >>= fun e1 ->
-      r (depth + 1) xe2 ye2 >>= fun e2 ->
-      r (depth + 1) xe3 ye3 >>= fun e3 ->
+      r env (depth + 1) xe1 ye1 >>= fun e1 ->
+      r env (depth + 1) xe2 ye2 >>= fun e2 ->
+      r env (depth + 1) xe3 ye3 >>= fun e3 ->
       Ok (e1 && e2 && e3 && xop = yop)
     | ConvOp (_, xop, x), ConvOp (_, yop, y) ->
-      r (depth + 1) x y >>= fun e -> Ok (e && xop = yop)
+      r env (depth + 1) x y >>= fun e -> Ok (e && xop = yop)
     | CompOp (_, xop, xe1, xe2), CompOp (_, yop, ye1, ye2) ->
-      r (depth + 1) xe1 ye1 >>= fun e1 ->
-      r (depth + 1) xe2 ye2 >>= fun e2 ->
+      r env (depth + 1) xe1 ye1 >>= fun e1 ->
+      r env (depth + 1) xe2 ye2 >>= fun e2 ->
       Ok (e1 && e2 && xop = yop)
     | RecordExpr (_, xi, xp, x), RecordExpr (_, yi, yp, y) ->
       let p =
         if List.length xp = List.length yp then
           List.map2 (fun xt yt ->
-            syn_type_equal depth_limit xt yt >>= fun t ->
+            syn_type_equal ~env depth_limit xt yt >>= fun t ->
               Ok (t && HString.equal xi yi))
             xp yp
         else [Ok (false)]
@@ -2046,13 +2050,13 @@ let rec syn_expr_equal depth_limit x y : (bool, unit) result =
     | GroupExpr (_, xop, x), GroupExpr(_, yop, y) ->
       rlist x y |> join >>= fun e -> Ok (e && xop = yop)
     | StructUpdate (_, xe1, xl, Some xe2), StructUpdate (_, ye1, yl, Some ye2) ->
-      r (depth + 1) xe1 ye1 >>= fun e1 ->
-      r (depth + 1) xe2 ye2 >>= fun e2 ->
+      r env (depth + 1) xe1 ye1 >>= fun e1 ->
+      r env (depth + 1) xe2 ye2 >>= fun e2 ->
       let l = if List.length xl = List.length yl then
           List.map2 (fun x y -> match x, y with
             | Label (_, xi), Label (_, yi) -> Ok (HString.equal xi yi)
             | Index (_, xe, xk), Index (_, ye, yk) ->
-              r (depth + 1) xe ye >>= fun e -> Ok (e && xk = yk)
+              r env (depth + 1) xe ye >>= fun e -> Ok (e && xk = yk)
             | _ -> Ok (false))
           xl yl
         else [Ok (false)]
@@ -2061,12 +2065,12 @@ let rec syn_expr_equal depth_limit x y : (bool, unit) result =
       Ok (e1 && e2 && e3)
 
     | StructUpdate (_, xe1, xl, None), StructUpdate (_, ye1, yl, None) ->
-      r (depth + 1) xe1 ye1 >>= fun e1 ->
+      r env (depth + 1) xe1 ye1 >>= fun e1 ->
       let l = if List.length xl = List.length yl then
           List.map2 (fun x y -> match x, y with
             | Label (_, xi), Label (_, yi) -> Ok (HString.equal xi yi)
             | Index (_, xe, xk), Index (_, ye, yk) ->
-              r (depth + 1) xe ye >>= fun e -> Ok (e && xk = yk)
+              r env (depth + 1) xe ye >>= fun e -> Ok (e && xk = yk)
             | _ -> Ok (false))
           xl yl
         else [Ok (false)]
@@ -2075,117 +2079,118 @@ let rec syn_expr_equal depth_limit x y : (bool, unit) result =
       Ok (e1 && e2)
     | StructUpdate _, StructUpdate _ -> Ok false
     | ArrayConstr (_, xe1, xe2), ArrayConstr (_, ye1, ye2) ->
-      r (depth + 1) xe1 ye1 >>= fun e1 ->
-      r (depth + 1) xe2 ye2 >>= fun e2 ->
+      r env (depth + 1) xe1 ye1 >>= fun e1 ->
+      r env (depth + 1) xe2 ye2 >>= fun e2 ->
       Ok (e1 && e2)
     | IndexAccess (_, xe1, xe2, xk), IndexAccess (_, ye1, ye2, yk) ->
-      r (depth + 1) xe1 ye1 >>= fun e1 ->
-      r (depth + 1) xe2 ye2 >>= fun e2 ->
+      r env (depth + 1) xe1 ye1 >>= fun e1 ->
+      r env (depth + 1) xe2 ye2 >>= fun e2 ->
       Ok (e1 && e2 && xk=yk)
+    (* A binder is in scope in the types of the binders after it *)
     | Quantifier (_, xq, xl, xe), Quantifier (_, yq, yl, ye) ->
-      r (depth + 1) xe ye >>= fun e ->
-      let l = if List.length xl = List.length yl then
-          List.map2 (fun (_, xi, xt) (_, yi, yt) ->
-            syn_type_equal depth_limit xt yt >>= fun t ->
-              Ok (t && HString.equal xi yi))
-          xl yl
-        else [Ok (false)]
-      in
-      l |> join >>= fun l ->
-      Ok (e && l && xq = yq)
-    (* As for quantifiers, the index variables must have the same names *)
+      if List.length xl <> List.length yl then Ok false
+      else
+        let env', l =
+          List.fold_left2 (fun (env, acc) (_, xi, xt) (_, yi, yt) ->
+            ((xi, yi) :: env, syn_type_equal ~env depth_limit xt yt :: acc))
+            (env, []) xl yl
+        in
+        l |> join >>= fun l ->
+        r env' (depth + 1) xe ye >>= fun e ->
+        Ok (e && l && xq = yq)
     | ArrayComprehension (_, xbs, xe), ArrayComprehension (_, ybs, ye) ->
-      r (depth + 1) xe ye >>= fun e ->
-      let l = if List.length xbs = List.length ybs then
-          List.map2 (fun (_, xi, xn) (_, yi, yn) ->
-            r (depth + 1) xn yn >>= fun n ->
-              Ok (n && HString.equal xi yi))
-          xbs ybs
-        else [Ok (false)]
-      in
-      l |> join >>= fun l ->
-      Ok (e && l)
+      if List.length xbs <> List.length ybs then Ok false
+      else
+        let l = List.map2 (fun (_, _, xn) (_, _, yn) -> r env (depth + 1) xn yn) xbs ybs in
+        let env' =
+          List.fold_left2 (fun env (_, xi, _) (_, yi, _) -> (xi, yi) :: env) env xbs ybs
+        in
+        l |> join >>= fun l ->
+        r env' (depth + 1) xe ye >>= fun e ->
+        Ok (e && l)
     | Restart (_, xe, xr), Restart (_, ye, yr) ->
-      r (depth + 1) xe ye >>= fun e ->
-      r (depth + 1) xr yr >>= fun c ->
+      r env (depth + 1) xe ye >>= fun e ->
+      r env (depth + 1) xr yr >>= fun c ->
       Ok (e && c)
     | RestartEvery (_, xi, xl, xe), RestartEvery (_, yi, yl, ye) ->
-      r (depth + 1) xe ye >>= fun e ->
+      r env (depth + 1) xe ye >>= fun e ->
       rlist xl yl |> join >>= fun l ->
       Ok (e && l && NI.equal xi yi)
-    | Pre (_, x), Pre (_, y) -> r (depth + 1) x y
+    | Pre (_, x), Pre (_, y) -> r env (depth + 1) x y
     | TypeAscription (_, xe, xty), TypeAscription (_, ye, yty) ->
-      let* ty_eq = syn_type_equal depth_limit xty yty in 
-      let* e_eq = r (depth + 1) xe ye in
+      let* ty_eq = syn_type_equal ~env depth_limit xty yty in 
+      let* e_eq = r env (depth + 1) xe ye in
       Ok (ty_eq && e_eq)
     | Arrow (_, xe1, xe2), Arrow (_, ye1, ye2)
     | Fby (_, xe1, xe2), Fby (_, ye1, ye2) ->
-      r (depth + 1) xe1 ye1 >>= fun e1 ->
-      r (depth + 1) xe2 ye2 >>= fun e2 ->
+      r env (depth + 1) xe1 ye1 >>= fun e1 ->
+      r env (depth + 1) xe2 ye2 >>= fun e2 ->
       Ok (e1 && e2)
     | Call (_, xts, xi, xl2), Call (_, yts, yi, yl2) when List.length xts == List.length yts ->
       List.map2 (fun xt yt -> 
-        syn_type_equal depth_limit xt yt
+        syn_type_equal ~env depth_limit xt yt
       ) xts yts |> join >>= fun l1 ->
       rlist xl2 yl2 |> join >>= fun l2 -> 
       Ok (l1 && l2 && xi = yi)
     | AnyOp (_, (_, xi, xt), xe), AnyOp (_, (_, yi, yt), ye)
     | ChooseOp (_, (_, xi, xt), xe), ChooseOp (_, (_, yi, yt), ye) ->
-      syn_type_equal depth_limit xt yt >>= fun t ->
-      r (depth + 1) xe ye >>= fun e ->
-      Ok (t && e && HString.equal xi yi)
+      syn_type_equal ~env depth_limit xt yt >>= fun t ->
+      r ((xi, yi) :: env) (depth + 1) xe ye >>= fun e ->
+      Ok (t && e)
     | Extract (_, xe, xi1, xi2), Extract (_, ye, yi1, yi2) ->
-      r (depth + 1) xe ye >>= fun e -> Ok (e && xi1 = yi1 && xi2 = yi2)
+      r env (depth + 1) xe ye >>= fun e -> Ok (e && xi1 = yi1 && xi2 = yi2)
     (* An empty container is determined by its type alone *)
     | EmptyMap (_, None), EmptyMap (_, None) -> Ok (true)
     | EmptyMap (_, Some (xk, xv)), EmptyMap (_, Some (yk, yv)) ->
-      syn_type_equal depth_limit xk yk >>= fun k ->
-      syn_type_equal depth_limit xv yv >>= fun v ->
+      syn_type_equal ~env depth_limit xk yk >>= fun k ->
+      syn_type_equal ~env depth_limit xv yv >>= fun v ->
       Ok (k && v)
     | EmptyMap _, EmptyMap _ -> Ok (false)
     | EmptySet (_, None), EmptySet (_, None) -> Ok (true)
-    | EmptySet (_, Some xt), EmptySet (_, Some yt) -> syn_type_equal depth_limit xt yt
+    | EmptySet (_, Some xt), EmptySet (_, Some yt) -> syn_type_equal ~env depth_limit xt yt
     | EmptySet _, EmptySet _ -> Ok (false)
     | Last (_, x), Last (_, y) -> Ok (HString.equal x y)
     (* Compiles to the default value of the type, so the type decides *)
     | AbstractSymConst (_, xt), AbstractSymConst (_, yt) ->
-      syn_type_equal depth_limit xt yt
+      syn_type_equal ~env depth_limit xt yt
     | ADTTester (_, xe, xc), ADTTester (_, ye, yc) ->
-      r (depth + 1) xe ye >>= fun e -> Ok (e && HString.equal xc yc)
+      r env (depth + 1) xe ye >>= fun e -> Ok (e && HString.equal xc yc)
     | ADTTerm (_, xts, xc, xl), ADTTerm (_, yts, yc, yl) ->
       (if List.length xts = List.length yts then
-         List.map2 (syn_type_equal depth_limit) xts yts |> join
+         List.map2 (syn_type_equal ~env depth_limit) xts yts |> join
        else Ok (false)) >>= fun t ->
       rlist xl yl |> join >>= fun l ->
       Ok (t && l && HString.equal xc yc)
     | Match (_, xe, xarms, xty), Match (_, ye, yarms, yty) ->
       (match xty, yty with
        | None, None -> Ok (true)
-       | Some xt, Some yt -> syn_type_equal depth_limit xt yt
+       | Some xt, Some yt -> syn_type_equal ~env depth_limit xt yt
        | Some _, None | None, Some _ -> Ok (false)) >>= fun t ->
       let arms = if List.length xarms = List.length yarms then
           List.map2 (fun (xp, xb) (yp, yb) ->
-            r (depth + 1) xb yb >>= fun b -> Ok (b && syn_pattern_equal xp yp))
+            match syn_pattern_equal env xp yp with
+            | Some env -> r env (depth + 1) xb yb
+            | None -> Ok false)
           xarms yarms
         else [Ok (false)]
       in
       arms |> join >>= fun a ->
-      r (depth + 1) xe ye >>= fun e ->
+      r env (depth + 1) xe ye >>= fun e ->
       Ok (t && a && e)
     | _ -> Ok (false)
   in
-  r 0 x y
+  r env 0 x y
 
-and syn_type_equal depth_limit x y : (bool, unit) result =
+and syn_type_equal ?(env = []) depth_limit x y : (bool, unit) result =
   let (>>=) = Res.(>>=) in
-  let rec r depth x y =
+  let rec r env depth x y =
     (* Pairwise comparison of two lists; unequal lengths make them unequal rather
        than an error, so a mismatch does not abort the whole comparison *)
     let zip_with cmp xl yl = if List.length xl = List.length yl then
         List.map2 cmp xl yl
       else [Ok (false)]
     in
-    let rlist xl yl = zip_with (fun x y -> r (depth + 1) x y) xl yl in
+    let rlist xl yl = zip_with (fun x y -> r env (depth + 1) x y) xl yl in
     let join l = List.fold_left
       (fun a x -> a >>= fun a -> x >>= fun x -> Ok (a && x))
       (Ok (true))
@@ -2210,13 +2215,13 @@ and syn_type_equal depth_limit x y : (bool, unit) result =
       rlist xl yl |> join
     | RecordType (_, xn, xl), RecordType (_, yn, yl) ->
       let field (_, xi, xt) (_, yi, yt) =
-        let* t = r (depth + 1) xt yt in
+        let* t = r env (depth + 1) xt yt in
         Ok (t && HString.equal xi yi)
       in
       join (Ok (xn = yn) :: zip_with field xl yl)
     | ArrayType (_, (xt, xe)), ArrayType (_, (yt, ye)) ->
-      r (depth + 1) xt yt >>= fun t ->
-      syn_expr_equal depth_limit xe ye >>= fun e ->
+      r env (depth + 1) xt yt >>= fun t ->
+      syn_expr_equal ~env depth_limit xe ye >>= fun e ->
       Ok (t && e)
     | EnumType (_, xi, xl), EnumType (_, yi, yl) ->
       let t = if List.length xl = List.length yl then
@@ -2226,26 +2231,25 @@ and syn_type_equal depth_limit x y : (bool, unit) result =
       in
       Ok (t && HString.equal xi yi)
     | TArr (_, xt1, xt2), TArr (_, yt1, yt2) ->
-      r (depth + 1) xt1 yt1 >>= fun t1 ->
-      r (depth + 1) xt2 yt2 >>= fun t2 ->
+      r env (depth + 1) xt1 yt1 >>= fun t1 ->
+      r env (depth + 1) xt2 yt2 >>= fun t2 ->
       Ok (t1 && t2)
-    | History (_, x), History (_, y) -> Ok (HString.equal x y)
-    (* Syntactic equality, so the bound variables are compared by name rather
-       than up to renaming, as the array sizes above are compared as written *)
+    | History (_, x), History (_, y) -> Ok (alpha_ident_equal env x y)
     | RefinementType (_, (_, xi, xt), xe), RefinementType (_, (_, yi, yt), ye) ->
-      r (depth + 1) xt yt >>= fun t ->
-      syn_expr_equal depth_limit xe ye >>= fun e ->
-      Ok (t && e && HString.equal xi yi)
-    | Map (_, xk, xv), Map (_, yk, yv) ->
-      r (depth + 1) xk yk >>= fun k ->
-      r (depth + 1) xv yv >>= fun v ->
-      Ok (k && v)
-    | Set (_, xt), Set (_, yt) -> r (depth + 1) xt yt
+      r env (depth + 1) xt yt >>= fun t ->
+      syn_expr_equal ~env:((xi, yi) :: env) depth_limit xe ye >>= fun e ->
+      Ok (t && e)
+    | Map (_, xf, xk, xv), Map (_, yf, yk, yv) ->
+      r env (depth + 1) xk yk >>= fun k ->
+      r env (depth + 1) xv yv >>= fun v ->
+      Ok (k && v && xf = yf)
+    | Set (_, xf, xt), Set (_, yf, yt) ->
+      r env (depth + 1) xt yt >>= fun t -> Ok (t && xf = yf)
     (* The constructors carry the instantiated field types, so two
        instantiations of the same polymorphic datatype differ only there *)
     | ADT (_, xn, xctors), ADT (_, yn, yctors) ->
       let field (xf, xt) (yf, yt) =
-        let* t = r (depth + 1) xt yt in
+        let* t = r env (depth + 1) xt yt in
         Ok (t && HString.equal xf yf)
       in
       let ctor (xc, xflds) (yc, yflds) =
@@ -2254,136 +2258,143 @@ and syn_type_equal depth_limit x y : (bool, unit) result =
       join (Ok (HString.equal xn yn) :: zip_with ctor xctors yctors)
     | _ -> Ok false
   in
-  r 0 x y
+  r env 0 x y
 
+(* Consistent with syn_expr_equal, which compares up to the renaming of bound
+   variables: equal expressions have equal hashes. [bound] holds the variables
+   bound around the subexpression, which all hash alike, whatever their names. *)
 let hash depth_limit expr =
-  let rec r depth expr =
+  let rec r bound depth expr =
     if Lib.is_some depth_limit && depth > Lib.get depth_limit then 
       Hashtbl.hash (0, Lib.get depth_limit)
     else match expr with
-      | Ident (_, x) -> Hashtbl.hash (1, HString.hash x)
+      | Ident (_, x) ->
+        if SI.mem x bound then Hashtbl.hash 38 else Hashtbl.hash (1, HString.hash x)
       | ModeRef (_, path) ->
         let path_hash = List.map HString.hash path in
         Hashtbl.hash (2, path_hash)
       | FieldProject (_, e, i, _) ->
-        let e_hash = r (depth + 1) e in
+        let e_hash = r bound (depth + 1) e in
         Hashtbl.hash (3, e_hash, HString.hash i)
       | Const (_, True) -> Hashtbl.hash (5, 0)
       | Const (_, False) -> Hashtbl.hash (5, 1)
       | Const (_, Num x) -> Hashtbl.hash (5, 2, HString.hash x)
       | Const (_, Dec x) -> Hashtbl.hash (5, 3, HString.hash x)
       | UnaryOp (_, op, e) ->
-        let e_hash = r (depth + 1) e in
+        let e_hash = r bound (depth + 1) e in
         Hashtbl.hash (6, op, e_hash)
       | BinaryOp (_, op, e1, e2) ->
-        let e1_hash = r (depth + 1) e1 in
-        let e2_hash = r (depth + 1) e2 in
+        let e1_hash = r bound (depth + 1) e1 in
+        let e2_hash = r bound (depth + 1) e2 in
         Hashtbl.hash (7, op, e1_hash, e2_hash)
       | TernaryOp (_, op, e1, e2, e3) ->
-        let e1_hash = r (depth + 1) e1 in
-        let e2_hash = r (depth + 1) e2 in
-        let e3_hash = r (depth + 1) e3 in
+        let e1_hash = r bound (depth + 1) e1 in
+        let e2_hash = r bound (depth + 1) e2 in
+        let e3_hash = r bound (depth + 1) e3 in
         Hashtbl.hash (8, op, e1_hash, e2_hash, e3_hash)
       | ConvOp (_, op, e) ->
-        let e_hash = r (depth + 1) e in
+        let e_hash = r bound (depth + 1) e in
         Hashtbl.hash (9, op, e_hash)
       | CompOp (_, op, e1, e2) ->
-        let e1_hash = r (depth + 1) e1 in
-        let e2_hash = r (depth + 1) e2 in
+        let e1_hash = r bound (depth + 1) e1 in
+        let e2_hash = r bound (depth + 1) e2 in
         Hashtbl.hash (10, op, e1_hash, e2_hash)
       | RecordExpr (_, i, _, es) ->
         let es_hash = List.map
           (fun (i, e) ->
-            let e_hash = r (depth + 1) e in
+            let e_hash = r bound (depth + 1) e in
             (HString.hash i, e_hash))
           es
         in
         Hashtbl.hash (11, HString.hash i, es_hash)
       | GroupExpr (_, op, es) ->
-        let es_hash = List.map (r (depth + 1)) es in
+        let es_hash = List.map (r bound (depth + 1)) es in
         Hashtbl.hash (12, op, es_hash)
       | StructUpdate (_, e1, l, e2) ->
-        let e1_hash = r (depth + 1) e1 in
+        let e1_hash = r bound (depth + 1) e1 in
         let e2_hash = match e2 with 
-        | Some e2 -> r (depth + 1) e2 
+        | Some e2 -> r bound (depth + 1) e2 
         | None -> Hashtbl.hash 1
         in
         let l_hash = List.map (function
           | Label (_, i) -> Hashtbl.hash (0, HString.hash i)
-          | MapIndex (_, e) -> Hashtbl.hash (1, r (depth + 1) e)
-          | Index (_, e, k) -> Hashtbl.hash (2, k, r (depth + 1) e)
-          | GenericIndex (_, e) -> Hashtbl.hash (3, r (depth + 1) e)
-          | SetIndex (_, e) -> Hashtbl.hash (4, r (depth + 1) e))
+          | MapIndex (_, e) -> Hashtbl.hash (1, r bound (depth + 1) e)
+          | Index (_, e, k) -> Hashtbl.hash (2, k, r bound (depth + 1) e)
+          | GenericIndex (_, e) -> Hashtbl.hash (3, r bound (depth + 1) e)
+          | SetIndex (_, e) -> Hashtbl.hash (4, r bound (depth + 1) e))
           l
         in
         Hashtbl.hash (13, e1_hash, l_hash, e2_hash)
       | ArrayConstr (_, e1, e2) ->
-        let e1_hash = r (depth + 1) e1 in
-        let e2_hash = r (depth + 1) e2 in
+        let e1_hash = r bound (depth + 1) e1 in
+        let e2_hash = r bound (depth + 1) e2 in
         Hashtbl.hash (14, e1_hash, e2_hash)
       | IndexAccess (_, e1, e2, k) ->
-        let e1_hash = r (depth + 1) e1 in
-        let e2_hash = r (depth + 1) e2 in
+        let e1_hash = r bound (depth + 1) e1 in
+        let e2_hash = r bound (depth + 1) e2 in
         Hashtbl.hash (15, e1_hash, e2_hash, k)
       | Quantifier (_, e1, l, e2) ->
-        let e2_hash = r (depth + 1) e2 in
-        let l_hash = List.map (fun (_, i, _) -> HString.hash i) l in
-        Hashtbl.hash (16, e1, l_hash, e2_hash)
+        let bound' = List.fold_left (fun acc (_, i, _) -> SI.add i acc) bound l in
+        let e2_hash = r bound' (depth + 1) e2 in
+        Hashtbl.hash (16, e1, List.length l, e2_hash)
       | ArrayComprehension (_, bs, e) ->
-        let e_hash = r (depth + 1) e in
-        let bs_hash =
-          List.map (fun (_, i, n) -> (HString.hash i, r (depth + 1) n)) bs
-        in
+        let bound' = List.fold_left (fun acc (_, i, _) -> SI.add i acc) bound bs in
+        let e_hash = r bound' (depth + 1) e in
+        let bs_hash = List.map (fun (_, _, n) -> r bound (depth + 1) n) bs in
         Hashtbl.hash (37, bs_hash, e_hash)
       | Restart (_, e, c) ->
-        let e_hash = r (depth + 1) e in
-        let c_hash = r (depth + 1) c in
+        let e_hash = r bound (depth + 1) e in
+        let c_hash = r bound (depth + 1) c in
         Hashtbl.hash (36, e_hash, c_hash)
       | RestartEvery (_, i, l, e) ->
-        let l_hash = List.map (r (depth + 1)) l in
-        let e_hash = r (depth + 1) e in
+        let l_hash = List.map (r bound (depth + 1)) l in
+        let e_hash = r bound (depth + 1) e in
         Hashtbl.hash (21, NI.hash i, l_hash, e_hash)
       | Pre (_, e) ->
-        let e_hash = r (depth + 1) e in
+        let e_hash = r bound (depth + 1) e in
         Hashtbl.hash (22, e_hash)
       | Arrow (_, e1, e2) ->
-        let e1_hash = r (depth + 1) e1 in
-        let e2_hash = r (depth + 1) e2 in
+        let e1_hash = r bound (depth + 1) e1 in
+        let e2_hash = r bound (depth + 1) e2 in
         Hashtbl.hash (23, e1_hash, e2_hash)
       | Fby (_, e1, e2) ->
-        let e1_hash = r (depth + 1) e1 in
-        let e2_hash = r (depth + 1) e2 in
+        let e1_hash = r bound (depth + 1) e1 in
+        let e2_hash = r bound (depth + 1) e2 in
         Hashtbl.hash (35, e1_hash, e2_hash)
       | Call (_, _, id, l) ->
-        let l_hash = List.map (r (depth + 1)) l in
+        let l_hash = List.map (r bound (depth + 1)) l in
         Hashtbl.hash (24, NI.hash id, l_hash)
       | AnyOp (_, (_, i, _), e) ->
-        let e_hash = r (depth + 1) e in
-        Hashtbl.hash (25, HString.hash i, e_hash)
+        let e_hash = r (SI.add i bound) (depth + 1) e in
+        Hashtbl.hash (25, e_hash)
       | ChooseOp (_, (_, i, _), e) ->
-        let e_hash = r (depth + 1) e in
-        Hashtbl.hash (26, HString.hash i, e_hash)
+        let e_hash = r (SI.add i bound) (depth + 1) e in
+        Hashtbl.hash (26, e_hash)
       | Extract (_, e, idx1, idx2) ->
-        let e_hash = r (depth + 1) e in
+        let e_hash = r bound (depth + 1) e in
         Hashtbl.hash (27, e_hash, idx1, idx2)
       | EmptyMap _ -> Hashtbl.hash 28
       | EmptySet _ -> Hashtbl.hash 29
       | TypeAscription (_, e, _) ->
-        let e_hash = r (depth + 1) e in
+        let e_hash = r bound (depth + 1) e in
         Hashtbl.hash (30, e_hash)
       | Match (_, e, arms, _) ->
-        let e_hash = r (depth + 1) e in
-        let arms_hash = List.map (fun (_, arm_e) -> r (depth + 1) arm_e) arms in
+        let e_hash = r bound (depth + 1) e in
+        (* A pattern's names match by name or pair up in syn_pattern_equal, so
+           treating all of them as bound keeps the two sides alike *)
+        let arms_hash = List.map (fun (pat, arm_e) ->
+          r (SI.union (pat_bound_vars pat) bound) (depth + 1) arm_e) arms
+        in
         Hashtbl.hash (31, e_hash, arms_hash)
       | ADTTerm (_, _, ctor, args) ->
-        let args_hash = List.map (r (depth + 1)) args in
+        let args_hash = List.map (r bound (depth + 1)) args in
         Hashtbl.hash (32, HString.hash ctor, args_hash)
       | Last (_, x) -> Hashtbl.hash (33, HString.hash x)
       | ADTTester (_, e, c) ->
-        Hashtbl.hash (34, r (depth + 1) e, HString.hash c)
+        Hashtbl.hash (34, r bound (depth + 1) e, HString.hash c)
       | AbstractSymConst _ -> Hashtbl.hash 35
   in
-  r 0 expr
+  r SI.empty 0 expr
 
 let rec rename_contract_vars = function
   | Ident (p, i) as e ->
@@ -2522,7 +2533,7 @@ let name_of_prop pos name k =
 
 let get_const_num_value = function
   | Const (_, Num x) ->
-    int_of_string_opt (HString.string_of_hstring x)
+    Some (Numeral.of_string (HString.string_of_hstring x))
   | _ -> None
 
 (* Convert identifiers present in `new_func_ids` to calls with no args *)
@@ -2629,8 +2640,8 @@ and constants_to_calls_in_type: ident list -> lustre_type -> lustre_type
   match ty with
   | Int _ | Bool _ | Real _ | SBitVector _ | UBitVector _
   | EnumType _ | AbstractType _ | UserType _ | History _ -> ty
-  | Map (p, kt, vt) -> Map (p, r kt, r vt)
-  | Set (p, ty) -> Set (p, r ty)
+  | Map (p, inf, kt, vt) -> Map (p, inf, r kt, r vt)
+  | Set (p, inf, ty) -> Set (p, inf, r ty)
   | ArrayType (p, (ty, len)) -> ArrayType (p, (r ty, constants_to_calls new_func_ids len))
   | TArr (p, ty1, ty2) -> TArr (p, r ty1, r ty2)
   | GroupType (p, tys) -> GroupType (p, List.map r tys)
@@ -2647,7 +2658,7 @@ and constants_to_calls_in_type: ident list -> lustre_type -> lustre_type
 let pos_of_type ty = match ty with 
   | Int p | Bool p | Real p | SBitVector (p, _) | UBitVector (p, _)
   | EnumType (p, _, _) | AbstractType (p, _)
-  | UserType (p, _, _) | History (p, _)  | Map (p, _, _) | Set (p, _)
+  | UserType (p, _, _) | History (p, _)  | Map (p, _, _, _) | Set (p, _, _)
   | ArrayType (p, (_, _)) | TArr (p, _, _) | GroupType (p, _)
   | TupleType (p, _)  | RecordType (p, _, _)
   | RefinementType (p, _, _)

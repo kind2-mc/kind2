@@ -1,0 +1,10 @@
+const k: int;
+const c: int = k;
+type S = subtype { v: int | exists (k: int) k <> k };
+node N(a: int) returns (y: int);
+(*@contract
+  guarantee forall (x: subtype { v: int | exists (k: int) k <> c }) x <> a;
+*)
+let
+  y = a;
+tel

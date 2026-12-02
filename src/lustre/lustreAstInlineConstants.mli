@@ -51,5 +51,5 @@ val inline_constants: TC.tc_context -> LA.t -> ((TC.tc_context * LA.t), [> error
 val inline_constants_of_lustre_type: ?ind_vars:HString.t list -> TC.tc_context -> LA.lustre_type -> LA.lustre_type
 (** Best effort at inlining constants in a lustre type *)
 
-val eval_int_expr: TC.tc_context -> LA.expr -> (int, [> error]) result
-(** try to evaluate an expression to an int *)
+val eval_int_expr: TC.tc_context -> LA.expr -> (Numeral.t, [> error]) result
+(** try to evaluate an expression to an (arbitrary-precision) integer *)

@@ -436,10 +436,11 @@ module Smt = struct
   let trace = ref trace_default
   let _ = add_spec
     "--smt_trace"
-    (Arg.Set trace)
+    (bool_arg trace)
     (fun fmt ->
       Format.fprintf fmt
-        "@[<v>Write all SMT commands to files@]"
+        "@[<v>Write all SMT commands to files@ Default: %a@]"
+        fmt_bool trace_default
     )
   let set_trace b = trace := b
   let trace () = !trace
@@ -2221,10 +2222,11 @@ module Arrays = struct
     recdef := b;
     match Smt.solver () with
     | `cvc5_SMTLIB -> ()
+    | _ when not b -> ()
     | _ ->
-      raise (Arg.Bad 
+      raise (Arg.Bad
                "Recursive encoding of arrays can only be used with cvc5. \
-                Use the flag --smtsolver cvc5")  
+                Use the flag --smt_solver cvc5")
 
   let _ = add_spec
     "--arrays_rec"
@@ -4238,14 +4240,17 @@ let support_new_bv_cast_operators () = !support_new_bv_cast_operators'
 
 let solver_dependent_actions solver =
 
-  let get_version cmd =
+  (* Run [bin] with the single argument [arg] and extract the version from
+     its output. The command is quoted, as the path of the binary may
+     contain spaces or other characters special to the shell. *)
+  let get_version bin arg =
     let get_rev output idx =
       int_of_string (Str.matched_group idx output)
     in
     let version_re =
       Str.regexp "\\([0-9]+\\)\\.\\([0-9]+\\)\\.\\([0-9]+\\)"
     in
-    let output = syscall cmd in
+    let output = syscall (Filename.quote_command bin [arg]) in
     try
       let _ = Str.search_forward version_re output 0 in
       let major_rev = get_rev output 1 in
@@ -4257,8 +4262,7 @@ let solver_dependent_actions solver =
 
   match solver with
   | `MathSAT_SMTLIB -> (
-    let cmd = Format.asprintf "%s -version" (Smt.mathsat_bin ()) in
-    match get_version cmd with
+    match get_version (Smt.mathsat_bin ()) "-version" with
     | Some (major_rev, minor_rev, patch_rev) ->
       if major_rev < 5 || (major_rev = 5 && (minor_rev < 5 || (minor_rev = 5 && patch_rev < 4)))  then (
         if Smt.check_sat_assume () then (
@@ -4288,8 +4292,7 @@ let solver_dependent_actions solver =
     )
   )
   | `Z3_SMTLIB -> (
-    let cmd = Format.asprintf "%s -version" (Smt.z3_bin ()) in
-    match get_version cmd with
+    match get_version (Smt.z3_bin ()) "-version" with
     | Some (major_rev, minor_rev, patch_rev) ->
       if major_rev < 4 || (major_rev = 4 && minor_rev < 6) then (
         if Smt.check_sat_assume () then (
@@ -4303,8 +4306,7 @@ let solver_dependent_actions solver =
     | None -> Log.log L_warn "Couldn't determine Z3 version"
   )
   | `Yices2_SMTLIB -> (
-    let cmd = Format.asprintf "%s --version" (Smt.yices2smt2_bin ()) in
-    match get_version cmd with
+    match get_version (Smt.yices2smt2_bin ()) "--version" with
     | Some (major_rev, minor_rev, patch_rev) ->
       if major_rev < 2 || (major_rev = 2 && minor_rev < 6) then (
         let actions = [] in
@@ -4337,8 +4339,7 @@ let solver_dependent_actions solver =
     | None -> Log.log L_warn "Couldn't determine Yices 2 version"
   )
   | `cvc5_SMTLIB -> (
-    let cmd = Format.asprintf "%s --version" (Smt.cvc5_bin ()) in
-    match get_version cmd with
+    match get_version (Smt.cvc5_bin ()) "--version" with
     | None ->
         let msg = "Couldn't determine cvc5 version" in
         (* An error, as the run ends on it *)

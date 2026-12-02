@@ -129,6 +129,8 @@ let rec parse lexbuf (chkpnt : LA.t LPMI.checkpoint) =
 let ast_of_channel(in_ch: in_channel) =
 
   let input_source = Flags.input_file () in
+  LustreAst.finite_risk_types := [];
+  LustreTypeChecker.reset_finite_risk ();
   (* Create lexing buffer *)
   let lexbuf = Lexing.from_function LustreLexer.read_from_lexbuf_stack in
 
@@ -167,6 +169,10 @@ let type_check declarations =
     (* Step 1. Basic syntax checks on declarations  *)
     let* warnings1, declarations = LS.syntax_check declarations in
 
+    (* Step 1a. Rename every local binder apart, so that no later pass can
+       capture a name in its scope *)
+    let declarations = LustreRenameBinders.rename_binders declarations in
+
     (* Step 2. Split program into top level const and type decls, and node/contract decls *)
     let (const_type_decls, node_contract_src) = LH.split_program declarations in
 
@@ -202,6 +208,9 @@ let type_check declarations =
 
     (* Step 8. Type check nodes and contracts *)
     let* global_ctx, sorted_node_contract_decls, warnings3 = TC.type_check_infer_nodes_and_contracts inlined_ctx sorted_node_contract_decls in
+
+    (* The set and map types whose finiteness a quantifier may observe *)
+    LustreAst.finite_risk_types := TC.finite_risk_types global_ctx ;
 
     (* A refusal of step 6 stands now that no type error explains it *)
     let* () = match deferred_error with None -> Res.ok () | Some e -> Error e in
@@ -310,7 +319,7 @@ let type_check declarations =
     let uf_callable_funcs =
       LUF.uf_callable_functions inlined_global_ctx const_inlined_nodes_and_contracts
     in
-    let* warnings5 =
+    let* () =
       LS.no_quant_vars_in_calls_to_non_inlinable_funcs
         inlined_global_ctx inlinable_funcs uf_callable_funcs declarations
     in
@@ -339,7 +348,7 @@ let type_check declarations =
       normalized_decls,
       toplevel_nodes,
       scc_map,
-      warnings1 @ warnings2 @ warnings3 @ warnings4 @ warnings5 @ warnings6,
+      warnings1 @ warnings2 @ warnings3 @ warnings4 @ warnings6,
       adt_map)
     )
   in
