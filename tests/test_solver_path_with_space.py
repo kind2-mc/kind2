@@ -63,3 +63,45 @@ def test_solver_path_with_space(tmp_path, solver, executable):
     assert run.returncode == 0, run.stdout + run.stderr
     assert "Couldn't determine" not in run.stdout, run.stdout
     assert "valid" in run.stdout, run.stdout
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="needs symbolic links to the solver"
+)
+def test_proof_with_space_in_paths(tmp_path):
+    """The proofs are produced by running cvc5 through a shell on each
+    certificate, and the command line was not quoted either: with cvc5 or the
+    output directory in a directory whose name has a space, no proof was
+    produced."""
+    installed = shutil.which("cvc5")
+    if installed is None:
+        pytest.skip("needs cvc5")
+    directory = tmp_path / "my solver's tools"
+    directory.mkdir()
+    binary = directory / "cvc5"
+    os.symlink(installed, binary)
+    output_dir = directory / "output dir"
+    path = directory / "model file.lus"
+    path.write_text(model)
+    args = common_args | {"--timeout": "60"}
+    arg_list = [arg for pair in args.items() for arg in pair]
+    run = subprocess.run(
+        [
+            kind2_bin,
+            *arg_list,
+            "--proof",
+            "true",
+            "--cvc5_bin",
+            str(binary),
+            "--output_dir",
+            str(output_dir),
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=run_timeout,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    proofs = list(output_dir.glob("proofs.*/kind_2_proof.cpc"))
+    assert proofs, run.stdout + run.stderr
+    assert all(proof.stat().st_size > 0 for proof in proofs), run.stdout

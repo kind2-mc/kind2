@@ -42,8 +42,12 @@ let cvc5_proof_args () =
   in
   List.rev args
 
-let cvc5_proof_cmd () =
-  String.concat " " (Flags.Smt.cvc5_bin () :: cvc5_proof_args ())
+(* Command line that runs cvc5 on [smt_file] to dump a proof. It is quoted,
+   as the paths may contain spaces or other characters special to the
+   shell. *)
+let cvc5_proof_cmd smt_file =
+  Filename.quote_command (Flags.Smt.cvc5_bin ())
+    (cvc5_proof_args () @ [smt_file])
 
 let safety_proofname_cpc = "safety_proof.cpc"
 let kind_2_proofname_cpc = "kind_2_proof.cpc"
@@ -245,11 +249,8 @@ let get_last_step_name steps =
 
 
 let generate_cpc_proof dirname smt_file =
-  let cmd =
-    Printf.sprintf "%s %s" (cvc5_proof_cmd ()) smt_file
-  in
   let (in_ch, _, _) =
-    Unix.open_process_full cmd (Unix.environment ())
+    Unix.open_process_full (cvc5_proof_cmd smt_file) (Unix.environment ())
   in
   cpc_proof_from_chan dirname in_ch
 
