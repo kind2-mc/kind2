@@ -69,18 +69,17 @@ let parse_cpc_from_lexbuf lexbuf =
   in
   commands
 
-(* The proof cvc5 prints after its [unsat] answer, written to [prefix] *)
-let cpc_proof_from_string prefix out =
+(* The first line of [out], and the rest of it *)
+let split_first_line out =
+  match String.index_opt out '\n' with
+  | Some i -> String.sub out 0 i, String.sub out (i + 1) (String.length out - i - 1)
+  | None -> out, ""
 
-  let first_line, rest =
-    match String.index_opt out '\n' with
-    | Some i -> String.sub out 0 i, String.sub out (i + 1) (String.length out - i - 1)
-    | None -> out, ""
-  in
-  if String.trim first_line <> "unsat"
-  then failwith "Expected 'unsat' at beginning of CPC proof";
+(* The proof [proof], which cvc5 printed after its [unsat] answer, written
+   to [prefix] *)
+let cpc_proof_from_string prefix proof =
 
-  let sexps = parse_cpc_from_lexbuf (Lexing.from_string rest) in
+  let sexps = parse_cpc_from_lexbuf (Lexing.from_string proof) in
   let oc = open_out prefix in
   let fmt = Format.formatter_of_out_channel oc in
   List.iter (fun s -> Format.fprintf fmt "%a@." HS.pp_print_sexpr s) sexps;
@@ -288,9 +287,35 @@ let run_cvc5_proof smt_file =
   Unix.close err_w;
   let out_ic = Unix.in_channel_of_descr out_r in
   let err_ic = Unix.in_channel_of_descr err_r in
+  (* Do not leave cvc5 running, or the stderr reader waiting on it *)
+  let kill_and_reap () =
+    (try Unix.kill pid Sys.sigkill with Unix.Unix_error _ -> ());
+    ignore (waitpid_no_eintr pid)
+  in
   let err = ref "" in
   let err_reader =
-    Thread.create (fun () -> try err := read_all err_ic with Sys_error _ -> ()) ()
+    (* The handlers of Kind 2 raise exceptions, such as [TimeoutWall] on
+       SIGALRM, to the thread they run on. Run on the reader, the
+       exception would only end the reader, and Kind 2 would go on
+       waiting on cvc5. The reader starts with the signals blocked, as
+       engine domains do, so that they are handled on this thread only. *)
+    let old_mask =
+      if Sys.win32 then None
+      else Some (Thread.sigmask Unix.SIG_BLOCK EngineDomains.signals_to_block)
+    in
+    let restore_mask () =
+      Option.iter (fun m -> ignore (Thread.sigmask Unix.SIG_SETMASK m)) old_mask
+    in
+    try
+      Fun.protect ~finally:restore_mask (fun () ->
+        Thread.create
+          (fun () -> try err := read_all err_ic with Sys_error _ -> ())
+          ())
+    with e ->
+      close_in_noerr out_ic;
+      close_in_noerr err_ic;
+      kill_and_reap ();
+      raise e
   in
   let out =
     Fun.protect
@@ -300,29 +325,26 @@ let run_cvc5_proof smt_file =
         close_in_noerr err_ic)
       (fun () ->
         try read_all out_ic
-        with e ->
-          (* Do not leave cvc5 running, or the stderr reader waiting on it *)
-          (try Unix.kill pid Sys.sigkill with Unix.Unix_error _ -> ());
-          ignore (waitpid_no_eintr pid);
-          raise e)
+        with e -> kill_and_reap (); raise e)
   in
   let status = waitpid_no_eintr pid in
   status, out, !err
 
 let generate_cpc_proof dirname smt_file =
   let status, out, err = run_cvc5_proof smt_file in
-  match status with
-  | Unix.WEXITED 0 -> cpc_proof_from_string dirname out
-  | _ ->
-    let how = match status with
-      | Unix.WEXITED c -> Printf.sprintf "exited with status %d" c
-      | Unix.WSIGNALED s -> "was killed by signal " ^ string_of_signal s
-      | Unix.WSTOPPED s -> "was stopped by signal " ^ string_of_signal s
-    in
+  let answer, proof = split_first_line out in
+  let fail how =
     let said =
       (* cvc5 reports errors on its standard output, as SMT-LIB responses,
-         and some on its standard error *)
-      match String.trim out, String.trim err with
+         and some on its standard error. Only the start of each is kept:
+         the output can be a proof. *)
+      let excerpt s =
+        let s = String.trim s in
+        let max = 2000 in
+        if String.length s <= max then s
+        else String.sub s 0 max ^ "\n[...]"
+      in
+      match excerpt out, excerpt err with
       | "", "" -> ""
       | o, "" | "", o -> ":\n" ^ o
       | o, e -> ":\n" ^ o ^ "\n" ^ e
@@ -330,6 +352,14 @@ let generate_cpc_proof dirname smt_file =
     failwith
       (Printf.sprintf "cvc5 %s while generating a proof for %s (command: %s %s)%s"
          how smt_file (cvc5_proof_cmd ()) smt_file said)
+  in
+  match status with
+  | Unix.WEXITED 0 when String.trim answer = "unsat" ->
+    cpc_proof_from_string dirname proof
+  | Unix.WEXITED 0 -> fail "did not answer 'unsat'"
+  | Unix.WEXITED c -> fail (Printf.sprintf "exited with status %d" c)
+  | Unix.WSIGNALED s -> fail ("was killed by signal " ^ string_of_signal s)
+  | Unix.WSTOPPED s -> fail ("was stopped by signal " ^ string_of_signal s)
 
   let mk_k_ind_proof_step_kind_2 k = 
     

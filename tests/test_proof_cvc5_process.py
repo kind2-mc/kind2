@@ -5,8 +5,9 @@ Kind 2 used to start cvc5 for a proof, read its standard output and leave
 it there: its standard error was never read and its exit status never
 checked. A cvc5 writing more to its standard error than a pipe holds then
 blocked on the write, and Kind 2 waited on its standard output forever; a
-cvc5 exiting with an error was only reported as a proof not starting with
-`unsat`, without the status or what cvc5 said.
+cvc5 exiting with an error, or answering something else than `unsat`, was
+only reported as a proof not starting with `unsat`, without the status or
+what cvc5 said.
 
 The cvc5 below is a wrapper around the installed one that misbehaves when
 asked for a proof only.
@@ -39,6 +40,12 @@ misbehaviours = {
         'echo \'(error "the wrapper failed")\'\n'
         "echo 'wrapper: something broke' >&2\n"
         "exit 3\n"
+    ),
+    # Another answer than unsat, and a successful exit
+    "unknown": (
+        "echo unknown\n"
+        "echo 'wrapper: gave up' >&2\n"
+        "exit 0\n"
     ),
 }
 
@@ -90,3 +97,10 @@ def test_failing_run_reported(tmp_path):
     assert '(error "the wrapper failed")' in output, output
     assert "wrapper: something broke" in output, output
     assert "Expected 'unsat'" not in output, output
+
+
+def test_other_answer_reported(tmp_path):
+    _, output = run_with_wrapper(tmp_path, "unknown")
+    assert "cvc5 did not answer 'unsat'" in output, output
+    assert "unknown" in output, output
+    assert "wrapper: gave up" in output, output
