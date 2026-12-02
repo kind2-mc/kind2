@@ -1220,7 +1220,7 @@ let index_statically_in_bounds info idx_val idx size =
   let eval = eval_const_int info in
   let size_val = eval size in
   match idx_val, size_val with
-  | Some i, Some n -> 0 <= i && i < n
+  | Some i, Some n -> Numeral.(leq zero i && lt i n)
   | _ ->
     match idx with
     | A.Ident (_, v) -> (
@@ -1228,7 +1228,7 @@ let index_statically_in_bounds info idx_val idx size =
       | Some (_, vsize, _, _) ->
         expr_equal vsize size
         || (match eval vsize, size_val with
-            | Some m, Some n -> m <= n
+            | Some m, Some n -> Numeral.leq m n
             | _ -> false)
       | None -> false
     )
@@ -2657,7 +2657,7 @@ and mk_array_access_obligation ?(previous = false) info node_id map pos size idx
         let idx_pos = AH.pos_of_expr idx in
         if Lib.is_dummy_pos idx_pos then pos else idx_pos
       in
-      let nonneg = match idx_val with Some i -> i >= 0 | None -> false in
+      let nonneg = match idx_val with Some i -> Numeral.(geq i zero) | None -> false in
       let src_size, display = display_outside_binders pos shadowed size in
       let gids2 =
         mk_array_bounds_obligation info node_id pos ~nonneg ~previous ~display
