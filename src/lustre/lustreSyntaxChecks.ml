@@ -55,6 +55,7 @@ type error_kind = Unknown of string
   | QuantifiedVariableInNodeArgument of HString.t * HString.t
   | QuantifiedPatternVariableInNodeArgument of HString.t * HString.t * HString.t
   | SymbolicArrayIndexInNodeArgument of HString.t * HString.t
+  | ArrayIndexRangeTooLargeInNodeArgument of HString.t * HString.t
   | SymbolicArrayIndexInRestart of HString.t
   | QuantifiedVariableInLazyGuardedNodeCall of HString.t * HString.t
   | SymbolicArrayIndexInLazyGuardedNodeCall of HString.t * HString.t
@@ -143,6 +144,10 @@ let error_message kind = match kind with
   | SymbolicArrayIndexInNodeArgument (idx, node) -> "Symbolic array index '"
     ^ HString.string_of_hstring idx ^ "' is not allowed in an argument of a call to node or non-inlinable function '"
     ^ HString.string_of_hstring node ^ "'"
+  | ArrayIndexRangeTooLargeInNodeArgument (idx, size) -> "Array index '"
+    ^ HString.string_of_hstring idx ^ "' ranges over a dimension of size "
+    ^ HString.string_of_hstring size ^ ", too large for the node calls it is "
+    ^ "an argument of to be expanded into one instance per index"
   | QuantifiedPatternVariableInNodeArgument (var, q, node) -> "Pattern variable '"
     ^ HString.string_of_hstring var ^ "', bound by matching an expression that depends on quantified variable '"
     ^ HString.string_of_hstring q ^ "', is not allowed in an argument of a call to node or non-inlinable function '"

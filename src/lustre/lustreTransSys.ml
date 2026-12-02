@@ -2400,6 +2400,11 @@ let rec constraints_of_equations_wo_arrays transfer_defs node
 
 (* create quantified (or no) constraints for recursive arrays definitions *)
 let constraints_of_arrays init terms eq_bounds =
+  let numeral_to_int_opt e =
+    match E.numeral_of_expr e |> Numeral.to_int with
+    | n -> Some n
+    | exception Failure _ -> None
+  in
     (* Return the i-th index variable *)
   let index_var_of_int_and_ty i kt = 
     E.var_of_expr (E.mk_array_index_var i kt) in
@@ -2418,9 +2423,12 @@ let constraints_of_arrays init terms eq_bounds =
           | E.Fixed e ->
             Term.mk_let [v, E.unsafe_term_of_expr e] term, quant_v, pred i
 
-          | E.Bound e when Flags.Arrays.inline () && E.is_numeral e ->
+          (* A static bound too large for a native integer, which constant
+             folding can produce from small literals, is not inlined *)
+          | E.Bound e when Flags.Arrays.inline () && E.is_numeral e
+                           && Option.is_some (numeral_to_int_opt e) ->
             (* inline if static bound and option given *)
-            let b = E.numeral_of_expr e |> Numeral.to_int in
+            let b = Option.get (numeral_to_int_opt e) in
             let cj = ref [] in
             for x = (b - 1) downto 0 do
               cj := Term.mk_let [v, Term.mk_num_of_int x] term :: !cj
