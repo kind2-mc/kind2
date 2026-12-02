@@ -256,8 +256,19 @@ let subsystems_of_sexpr = function
     
 
 
+(* Position written by [pp_pos] as [file:row-col], in double quotes, as the
+   file name may contain spaces. Unquoted positions are read as well. The
+   file name is what precedes the last colon, as it may contain colons. *)
 let file_row_col_of_string s =
-  Scanf.sscanf s "%s@:%d-%d" (fun x1 x2 x3-> x1, x2, x3)
+  let n = String.length s in
+  let s =
+    if n >= 2 && s.[0] = '"' && s.[n - 1] = '"' then String.sub s 1 (n - 2)
+    else s
+  in
+  let i = String.rindex s ':' in
+  let file = String.sub s 0 i in
+  Scanf.sscanf (String.sub s (i + 1) (String.length s - i - 1)) "%d-%d%!"
+    (fun row col -> file, row, col)
 
 let prop_source_of_sexpr prop_term = function
   | [] -> Property.PropAnnot Lib.dummy_pos
@@ -672,9 +683,11 @@ let pp_print_state_var sys ppf state_var =
        if StateVar.equal_state_vars state_var (TransSys.init_flag_state_var sys)
        then Format.fprintf ppf "@ :init-flag")
 
+(* Position as [file:row-col], in double quotes, read back by
+   [file_row_col_of_string] *)
 let pp_pos ppf pos =
   let f,r,c = file_row_col_of_pos pos in
-  Format.fprintf ppf "%s:%d-%d" f r c
+  Format.fprintf ppf "\"%s\"" (String.escaped (Format.sprintf "%s:%d-%d" f r c))
   
 
 let pp_print_prop_source sys ppf = function 

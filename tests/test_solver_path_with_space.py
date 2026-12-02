@@ -105,3 +105,64 @@ def test_proof_with_space_in_paths(tmp_path):
     proofs = list(output_dir.glob("proofs.*/kind_2_proof.cpc"))
     assert proofs, run.stdout + run.stderr
     assert all(proof.stat().st_size > 0 for proof in proofs), run.stdout
+
+
+# JKind does not read `check`: the property is given as an annotation
+certificate_model = """
+node main (x: int) returns (ok: bool);
+var y: int;
+let
+  y = if x > 0 then x else -x;
+  ok = y >= 0;
+  --%PROPERTY ok;
+tel
+"""
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="needs symbolic links to the solver"
+)
+def test_certificate_with_space_in_paths(tmp_path):
+    """The frontend certificate is produced by running JKind, and then Kind 2
+    again on a file in the native input format. Besides the command lines,
+    the positions in that file were not quoted: with the input file in a
+    directory whose name has a space, the file could not be read back."""
+    z3 = shutil.which("z3")
+    jkind = shutil.which("jkind")
+    if z3 is None or jkind is None:
+        pytest.skip("needs z3 and jkind")
+    directory = tmp_path / "my solver's tools"
+    directory.mkdir()
+    binary = directory / "z3"
+    os.symlink(z3, binary)
+    # A wrapper rather than a link, as JKind looks for its jar next to the
+    # script it is started by
+    wrapper = directory / "jkind"
+    wrapper.write_text(f'#!/bin/sh\nexec "{jkind}" "$@"\n')
+    wrapper.chmod(0o755)
+    path = directory / "model file.lus"
+    path.write_text(certificate_model)
+    args = common_args | {"--timeout": "60"}
+    arg_list = [arg for pair in args.items() for arg in pair]
+    run = subprocess.run(
+        [
+            kind2_bin,
+            *arg_list,
+            "--smt_solver",
+            "Z3",
+            "--z3_bin",
+            str(binary),
+            "--jkind_bin",
+            str(wrapper),
+            "--certif",
+            "true",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=run_timeout,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "<Error>" not in run.stdout, run.stdout
+    assert "JKind execution failed" not in run.stdout, run.stdout
+    assert "Success generating frontend certificate" in run.stdout, run.stdout
