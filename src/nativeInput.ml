@@ -265,7 +265,11 @@ let file_row_col_of_string s =
     if n >= 2 && s.[0] = '"' && s.[n - 1] = '"' then String.sub s 1 (n - 2)
     else s
   in
-  let i = String.rindex s ':' in
+  let i =
+    match String.rindex_opt s ':' with
+    | Some i -> i
+    | None -> failwith ("Invalid position " ^ s)
+  in
   let file = String.sub s 0 i in
   Scanf.sscanf (String.sub s (i + 1) (String.length s - i - 1)) "%d-%d%!"
     (fun row col -> file, row, col)

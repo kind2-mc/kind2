@@ -9,6 +9,7 @@ proved, with no warning about the version.
 """
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -62,7 +63,8 @@ def test_solver_path_with_space(tmp_path, solver, executable):
     )
     assert run.returncode == 0, run.stdout + run.stderr
     assert "Couldn't determine" not in run.stdout, run.stdout
-    assert "valid" in run.stdout, run.stdout
+    # With a leading space, as "invalid" contains "valid"
+    assert " is valid" in run.stdout, run.stdout
 
 
 @pytest.mark.skipif(
@@ -138,7 +140,7 @@ def test_certificate_with_space_in_paths(tmp_path):
     # A wrapper rather than a link, as JKind looks for its jar next to the
     # script it is started by
     wrapper = directory / "jkind"
-    wrapper.write_text(f'#!/bin/sh\nexec "{jkind}" "$@"\n')
+    wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(jkind)} "$@"\n')
     wrapper.chmod(0o755)
     path = directory / "model file.lus"
     path.write_text(certificate_model)
