@@ -1,0 +1,4 @@
+type R = struct { f: subtype { w: int | w >= 100 } };
+datatype D = C(k: int);
+node N(x: subtype { v: int | v >= (match C(0) with | C(k) : (R { f = k }).f end) }) returns (y: int);
+let y = x; tel

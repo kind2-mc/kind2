@@ -1,0 +1,4 @@
+type R<T> = struct { f: T };
+node M(const n: int^2; x: int) returns (y: int); let y = x; tel
+node N(x: int) returns (y: int);
+let y = M(((R@<subtype { w: int | w >= i + 1 }> { f = 0 }).f foreach i)^2, x); tel

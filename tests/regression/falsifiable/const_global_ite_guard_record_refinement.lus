@@ -1,0 +1,4 @@
+type R = struct { f: subtype { w: int | w >= 100 } };
+const b: bool = true;
+const K: int = if b then 5 else (R { f = 0 }).f;
+node N(x: int) returns (y: int); let y = x + K; tel

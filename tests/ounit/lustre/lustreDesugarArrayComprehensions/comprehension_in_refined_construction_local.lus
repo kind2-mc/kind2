@@ -1,0 +1,4 @@
+type R = struct { a: int^3; f: subtype { w: int | w >= 100 } };
+node N(x: int) returns (y: int);
+const K: int = (R { a = (i foreach i)^3; f = 0 }).f;
+let y = x + K; tel

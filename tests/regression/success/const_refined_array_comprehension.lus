@@ -1,0 +1,7 @@
+type Nat = subtype { n: int | n >= 0 };
+const C: Nat^3 = (i foreach i)^3;
+node N(x: int) returns (y: bool);
+let
+  y = C[0] >= 0;
+  check y;
+tel

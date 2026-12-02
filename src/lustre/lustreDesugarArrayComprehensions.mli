@@ -24,6 +24,7 @@ type error_kind =
   | BoundVariableInComprehension of HString.t
   | UnsupportedComprehensionPosition of string
   | ComprehensionConstantIn of HString.t * string
+  | ComprehensionInRefinedConstruction
 
 val error_message : error_kind -> string
 
@@ -60,6 +61,8 @@ val desugar_array_comprehensions :
     constant declarations [consts] and from the local constants of the
     nodes. Returns an error if such a constant is used in a type, or in a
     ghost constant or a decreases clause of a contract, where a comprehension
-    is not supported. Must run before [desugar_array_comprehensions]. *)
+    is not supported, and for one that carries the subtype obligation of a
+    construction, which inlining its definition would drop. Must run before
+    [desugar_array_comprehensions]. *)
 val inline_comprehension_constants :
   LustreAst.t -> LustreAst.t -> (LustreAst.t * LustreAst.t, [> error]) result

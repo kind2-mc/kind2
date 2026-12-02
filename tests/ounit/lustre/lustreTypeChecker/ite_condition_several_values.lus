@@ -1,0 +1,4 @@
+type R = struct { f: subtype { w: int | w >= 100 } };
+node N(x: int) returns (y: int);
+const K: int = (R { f = if (true, false) then 1 else 2 }).f;
+let y = x + K; tel

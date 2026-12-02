@@ -1170,6 +1170,17 @@ let _ = run_test_tt_main ("frontend LustreTypeChecker error tests" >::: [
     match load_file "./lustreTypeChecker/adt_recursive_refinement_field.lus" with
     | Error (`LustreTypeCheckerError (_, UnsupportedRefinementInRecursiveAdtField _)) -> true
     | _ -> false);
+  (* The refinement is written inline in the type argument of a constructor
+     term, so its binder is in scope there. Before, that binder was reported as
+     an illegal variable and the program was rejected for the wrong reason. *)
+  mk_test "test a constructor term instantiating a recursive datatype at a refinement type" (fun () ->
+    match load_file "./lustreTypeChecker/refinement_type_arg_adt_term_recursive.lus" with
+    | Error (`LustreTypeCheckerError (_, UnsupportedRefinementInRecursiveAdtField _)) -> true
+    | _ -> false);
+  mk_test "test an input's refinement reaching an output through a type argument" (fun () ->
+    match load_file "./lustreTypeChecker/refinement_type_arg_output_in_input_type.lus" with
+    | Error (`LustreTypeCheckerError (_, AssumptionOnCurrentOutput _)) -> true
+    | _ -> false);
   mk_test "test recursive ADT with a polymorphic datatype field is rejected" (fun () ->
     match load_file "./lustreTypeChecker/adt_recursive_poly_datatype_field.lus" with
     | Error (`LustreTypeCheckerError (_, UnsupportedRecursiveAdtField (ty_name, field))) ->
@@ -1315,42 +1326,6 @@ let _ = run_test_tt_main ("frontend LustreTypeChecker error tests" >::: [
     | Error (`LustreTypeCheckerError (_,
         MismatchedNodeType (_, TArr (_, Bool _, _), TArr (_, Int _, _)))) -> true
     | _ -> false);
-  mk_test "refinement type argument in global constant" (fun () ->
-    match load_file "./lustreTypeChecker/refinement_type_arg_global_const.lus" with
-    | Error (`LustreTypeCheckerError (_, RefinementTypeArgInConstant _)) -> true
-    | _ -> false);
-  mk_test "refinement type argument in node-local constant" (fun () ->
-    match load_file "./lustreTypeChecker/refinement_type_arg_local_const.lus" with
-    | Error (`LustreTypeCheckerError (_, RefinementTypeArgInConstant _)) -> true
-    | _ -> false);
-  mk_test "refinement type argument in ghost constant" (fun () ->
-    match load_file "./lustreTypeChecker/refinement_type_arg_ghost_const.lus" with
-    | Error (`LustreTypeCheckerError (_, RefinementTypeArgInConstant _)) -> true
-    | _ -> false);
-  mk_test "refinement type argument through a synonym in constant" (fun () ->
-    match load_file "./lustreTypeChecker/refinement_type_arg_synonym_const.lus" with
-    | Error (`LustreTypeCheckerError (_, RefinementTypeArgInConstant _)) -> true
-    | _ -> false);
-  mk_test "refinement type argument in constant parameter argument" (fun () ->
-    match load_file "./lustreTypeChecker/refinement_type_arg_const_param.lus" with
-    | Error (`LustreTypeCheckerError (_, RefinementTypeArgInConstant _)) -> true
-    | _ -> false);
-  mk_test "refinement type argument in constant parameter argument under restart" (fun () ->
-    match load_file "./lustreTypeChecker/refinement_type_arg_const_param_restart.lus" with
-    | Error (`LustreTypeCheckerError (_, RefinementTypeArgInConstant _)) -> true
-    | _ -> false);
-  mk_test "refinement type argument in constant parameter argument in a when branch" (fun () ->
-    match load_file "./lustreTypeChecker/refinement_type_arg_const_param_when.lus" with
-    | Error (`LustreTypeCheckerError (_, RefinementTypeArgInConstant _)) -> true
-    | _ -> false);
-  mk_test "refinement type argument in constant parameter argument within a tuple" (fun () ->
-    match load_file "./lustreTypeChecker/refinement_type_arg_const_param_tuple.lus" with
-    | Error (`LustreTypeCheckerError (_, RefinementTypeArgInConstant _)) -> true
-    | _ -> false);
-  mk_test "refinement type argument in constant parameter argument within an if-then-else" (fun () ->
-    match load_file "./lustreTypeChecker/refinement_type_arg_const_param_ite_tuple.lus" with
-    | Error (`LustreTypeCheckerError (_, RefinementTypeArgInConstant _)) -> true
-    | _ -> false);
   mk_test "checked record field in a restart spread over a constant parameter" (fun () ->
     match load_file "./lustreTypeChecker/restart_tuple_const_param_inserted_check.lus" with
     | Error (`LustreTypeCheckerError (_, ExpectedConstant _)) -> true
@@ -1374,6 +1349,14 @@ let _ = run_test_tt_main ("frontend LustreTypeChecker error tests" >::: [
   mk_test "test polymorphic datatype at the wrong arity in contract import type argument" (fun () ->
     match load_file "./lustreTypeChecker/contract_import_type_arg_wrong_arity.lus" with
     | Error (`LustreTypeCheckerError (_, InvalidPolymorphicCall _)) -> true
+    | _ -> false);
+  mk_test "test refined construction whose type argument cannot be inferred" (fun () ->
+    match load_file "./lustreTypeChecker/record_uninferred_type_arg.lus" with
+    | Error (`LustreTypeCheckerError (_, CallRequiresExplicitAnnotation _)) -> true
+    | _ -> false);
+  mk_test "test condition of several values in a constant position" (fun () ->
+    match load_file "./lustreTypeChecker/ite_condition_several_values.lus" with
+    | Error (`LustreTypeCheckerError (_, ExpectedBooleanExpression _)) -> true
     | _ -> false);
 ])
 
@@ -1687,9 +1670,144 @@ let _ = run_test_tt_main ("frontend LustreGenNodes error tests" >::: [
     match load_file "./lustreGenNodes/match_scrutinee_imported_mode.lus" with
     | Error (`LustreGenNodesError (_, MatchScrutineeUnsupported)) -> true
     | _ -> false);
+  mk_test "test refined construction mentioning a comprehension index in a global constant" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_comprehension_global_const.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionBoundVariable _)) -> true
+    | _ -> false);
+  mk_test "test refined construction through a type argument mentioning a comprehension index" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_comprehension_type_arg.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionBoundVariable _)) -> true
+    | _ -> false);
+  mk_test "test refined construction mentioning a comprehension index in a node-local constant" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_comprehension_local_const.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionBoundVariable _)) -> true
+    | _ -> false);
+  mk_test "test refined construction mentioning a comprehension index in a constant parameter argument" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_comprehension_const_param.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionBoundVariable _)) -> true
+    | _ -> false);
+  mk_test "test refined construction mentioning the binder of a refinement type" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_refinement_binder.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionBoundVariable _)) -> true
+    | _ -> false);
+  mk_test "test refined construction mentioning a quantified variable in a refinement type" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_quantified_in_refinement.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionBoundVariable _)) -> true
+    | _ -> false);
+  mk_test "test refined construction mentioning a quantified variable in a ghost constant" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_quantified_in_ghost_const.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionBoundVariable _)) -> true
+    | _ -> false);
+  mk_test "test refined construction whose type argument mentions a refinement binder" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_type_arg_refinement_binder.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionBoundVariable _)) -> true
+    | _ -> false);
+  mk_test "test refined construction whose type argument mentions a binder of a declared type" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_type_arg_in_type_decl.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionBoundVariable _)) -> true
+    | _ -> false);
+  mk_test "test refined construction holding one whose type argument mentions a binder" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_nested_type_arg_binder.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionBoundVariable _)) -> true
+    | _ -> false);
+  mk_test "test refined construction holding an ascription in a refinement predicate" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_ascription_in_refinement.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionNotConstant _)) -> true
+    | _ -> false);
+  mk_test "test refined construction holding a function call in a refinement predicate" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_call_in_refinement.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionNotConstant _)) -> true
+    | _ -> false);
+  mk_test "test refined construction holding an ascription in a decreases measure" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_ascription_in_decreases.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionNotConstant _)) -> true
+    | _ -> false);
+  mk_test "test refined construction mentioning a match arm variable that shadows a constant" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_match_pattern_var_shadowing.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionBoundVariable v)) ->
+      HString.string_of_hstring v = "k"
+    | _ -> false);
+  mk_test "test refined construction whose type argument mentions a comprehension index in a constant parameter argument" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_type_arg_const_param_comprehension.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionBoundVariable _)) -> true
+    | _ -> false);
+  mk_test "test refined construction whose type argument mentions a quantified variable in a ghost constant" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_type_arg_quantified_ghost_const.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionBoundVariable _)) -> true
+    | _ -> false);
+  mk_test "test refined construction mentioning a variable bound by a match arm" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_match_pattern_var.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionBoundVariable _)) -> true
+    | _ -> false);
+  mk_test "test refined construction whose type argument mentions the refinement binder of an input type" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_type_arg_input_refinement.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionBoundVariable _)) -> true
+    | _ -> false);
+  mk_test "test refined construction in an argument for a constant parameter in a 'when' branch" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_lazy_when_const_param.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionUnderLazyGuard)) -> true
+    | _ -> false);
+  mk_test "test refined construction in an argument for a constant parameter in a when block" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_lazy_when_block_const_param.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionUnderLazyGuard)) -> true
+    | _ -> false);
+  mk_test "test refined construction in an argument for a constant parameter under 'or else'" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_lazy_or_else_const_param.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionUnderLazyGuard)) -> true
+    | _ -> false);
+  mk_test "test refined construction in an argument for a constant parameter under '==>'" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_lazy_impl_const_param.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionUnderLazyGuard)) -> true
+    | _ -> false);
+  mk_test "test refined construction in a refinement predicate under 'and then'" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_lazy_and_then_refinement.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionUnderLazyGuard)) -> true
+    | _ -> false);
+  mk_test "test refined construction in an argument for a constant parameter in a match arm" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_lazy_match_arm_const_param.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionUnderLazyGuard)) -> true
+    | _ -> false);
+  mk_test "test refined construction in an argument for a constant parameter in an if block" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_lazy_if_block_const_param.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionUnderLazyGuard)) -> true
+    | _ -> false);
+  mk_test "test refined construction in an argument for a constant parameter in a frame block" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_lazy_frame_block_const_param.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionUnderLazyGuard)) -> true
+    | _ -> false);
+  mk_test "test refined construction in a decreases measure under 'when'" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_lazy_when_decreases.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionUnderLazyGuard)) -> true
+    | _ -> false);
+  mk_test "test refined construction mentioning a variable of the enclosing node" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_node_variable.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionNodeVariable)) -> true
+    | _ -> false);
+  mk_test "test refined construction whose type mentions a type parameter of a type declaration" (fun () ->
+    match load_file "./lustreGenNodes/refined_construction_type_decl_type_param.lus" with
+    | Error (`LustreGenNodesError (_, RefinedConstructionTypeParameter)) -> true
+    | _ -> false);
   mk_test "test ascribed scrutinee under a quantifier is accepted" (fun () ->
     match load_file "./lustreGenNodes/match_ascribed_scrutinee_quantifier.lus" with
     | Ok _ -> true
+    | _ -> false);
+])
+
+(* *************************************************************************** *)
+(*                 Lustre Desugar Array Comprehensions Checks                  *)
+(* *************************************************************************** *)
+let _ = run_test_tt_main ("frontend LustreDesugarArrayComprehensions error tests" >::: [
+  mk_test "test comprehension beside a refined field in a global constant" (fun () ->
+    match load_file "./lustreDesugarArrayComprehensions/comprehension_in_refined_construction_global.lus" with
+    | Error (`LustreDesugarArrayComprehensionsError (_, ComprehensionInRefinedConstruction)) -> true
+    | _ -> false);
+  mk_test "test comprehension beside a refined field in a node-local constant" (fun () ->
+    match load_file "./lustreDesugarArrayComprehensions/comprehension_in_refined_construction_local.lus" with
+    | Error (`LustreDesugarArrayComprehensionsError (_, ComprehensionInRefinedConstruction)) -> true
+    | _ -> false);
+  mk_test "test comprehension beside a refined field in a constant parameter argument" (fun () ->
+    match load_file "./lustreDesugarArrayComprehensions/comprehension_in_refined_construction_const_param.lus" with
+    | Error (`LustreDesugarArrayComprehensionsError (_, ComprehensionInRefinedConstruction)) -> true
     | _ -> false);
 ])
 
