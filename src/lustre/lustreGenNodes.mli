@@ -32,6 +32,7 @@ type error_kind =
   | RefinedConstructionUnderLazyGuard
   | RefinedConstructionTypeParameter
   | RefinedConstructionNodeVariable
+  | RefinedConstructionUninferredTypeArgs
 
 val error_message : error_kind -> string
 

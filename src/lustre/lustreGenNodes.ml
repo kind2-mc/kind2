@@ -39,6 +39,7 @@ type error_kind =
   | RefinedConstructionUnderLazyGuard
   | RefinedConstructionTypeParameter
   | RefinedConstructionNodeVariable
+  | RefinedConstructionUninferredTypeArgs
 
 (* The matches whose scrutinee must be shared, as scrutinee_must_be_shared
    classifies them *)
@@ -92,6 +93,10 @@ let error_message = function
     "A record or constructor expression whose field types contain a \
      refinement type is not supported where it mentions a variable of the \
      enclosing node"
+  | RefinedConstructionUninferredTypeArgs ->
+    "A record or constructor expression whose field types contain a \
+     refinement type is not supported where its type arguments are left out \
+     and cannot be inferred"
 
 type error = [
   | `LustreGenNodesError of Lib.position * error_kind
@@ -146,6 +151,12 @@ let defer_type_parameter_refusal pos =
    the honest obligation is over every value its variables may take *)
 let defer_node_variable_refusal pos =
   deferred_errors := (pos, RefinedConstructionNodeVariable) :: !deferred_errors
+
+(* Refuse a construction whose type arguments are left out and which the types
+   of its fields do not determine: the type the obligation is made over is not
+   known. Deferred, since the expression is then one type checking rejects. *)
+let defer_uninferred_ty_args_refusal pos =
+  deferred_errors := (pos, RefinedConstructionUninferredTypeArgs) :: !deferred_errors
 
 let inserted_ascription_infix = ".subtype_"
 
@@ -581,13 +592,14 @@ fun ctx nname e name ty_args field_tys ->
     else match ty_args, ty_vars with
     | _ :: _, _ | [], [] -> Some (A.UserType (pos, ty_args, name))
     | [], _ :: _ ->
-      (* The type arguments are inferred from the fields. If inference is not
-         possible here (e.g. a field mentions a contract ghost variable), the
-         expression is left unchecked. *)
+      (* The type arguments left out are inferred from the fields, which is
+         what type checking does with them. A construction of either form
+         comes back as it went in, so only a failure is left over, and the
+         construction is refused rather than left unchecked. *)
       match Chk.infer_type_expr ctx nname e with
       | Ok (_, A.RecordExpr (_, _, inferred, _), _) -> Some (A.UserType (pos, inferred, name))
       | Ok (ty, A.ADTTerm _, _) -> Some ty
-      | Ok _ | Error _ -> None
+      | Ok _ | Error _ -> defer_uninferred_ty_args_refusal pos; None
 
 (* What carries the obligation of one construction: a constant where its value
    is constant, a variable defined by an equation where it is not *)

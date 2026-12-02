@@ -1318,6 +1318,10 @@ let _ = run_test_tt_main ("frontend LustreTypeChecker error tests" >::: [
     match load_file "./lustreTypeChecker/contract_import_type_arg_wrong_arity.lus" with
     | Error (`LustreTypeCheckerError (_, InvalidPolymorphicCall _)) -> true
     | _ -> false);
+  mk_test "test refined construction whose type argument cannot be inferred" (fun () ->
+    match load_file "./lustreTypeChecker/record_uninferred_type_arg.lus" with
+    | Error (`LustreTypeCheckerError (_, CallRequiresExplicitAnnotation _)) -> true
+    | _ -> false);
   mk_test "test condition of several values in a constant position" (fun () ->
     match load_file "./lustreTypeChecker/ite_condition_several_values.lus" with
     | Error (`LustreTypeCheckerError (_, ExpectedBooleanExpression _)) -> true
