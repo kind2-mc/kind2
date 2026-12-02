@@ -1,0 +1,11 @@
+-- Issue #1909: d = x - (0 -> pre x) lies in [-255, 255], so the subtype
+-- of the output always holds.
+type i8 = subrange [-128, 127] of int;
+type i16 = subrange [-32768, 32767] of int;
+
+node M (x: i8) returns (d: i16);
+var p: i8;
+let
+  p = 0 -> pre x;
+  d = x - p;
+tel
