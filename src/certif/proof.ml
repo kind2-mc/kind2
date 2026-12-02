@@ -69,14 +69,18 @@ let parse_cpc_from_lexbuf lexbuf =
   in
   commands
 
-let cpc_proof_from_chan prefix in_ch =
+(* The proof cvc5 prints after its [unsat] answer, written to [prefix] *)
+let cpc_proof_from_string prefix out =
 
-  let lexbuf = Lexing.from_channel in_ch in
-  let first_line = input_line in_ch in
+  let first_line, rest =
+    match String.index_opt out '\n' with
+    | Some i -> String.sub out 0 i, String.sub out (i + 1) (String.length out - i - 1)
+    | None -> out, ""
+  in
   if String.trim first_line <> "unsat"
   then failwith "Expected 'unsat' at beginning of CPC proof";
 
-  let sexps = parse_cpc_from_lexbuf lexbuf in
+  let sexps = parse_cpc_from_lexbuf (Lexing.from_string rest) in
   let oc = open_out prefix in
   let fmt = Format.formatter_of_out_channel oc in
   List.iter (fun s -> Format.fprintf fmt "%a@." HS.pp_print_sexpr s) sexps;
@@ -244,14 +248,88 @@ let get_last_step_name steps =
   find_last steps
 
 
+(* Everything that can be read from [ic], up to its end *)
+let read_all ic =
+  let buf = Buffer.create 4096 in
+  let chunk = Bytes.create 4096 in
+  let rec loop () =
+    let n = input ic chunk 0 (Bytes.length chunk) in
+    if n > 0 then (Buffer.add_subbytes buf chunk 0 n; loop ())
+  in
+  loop ();
+  Buffer.contents buf
+
+let rec waitpid_no_eintr pid =
+  try snd (Unix.waitpid [] pid)
+  with Unix.Unix_error (Unix.EINTR, _, _) -> waitpid_no_eintr pid
+
+(* Runs cvc5 on [smt_file] and returns its exit status, and what it wrote
+   to its standard output and error.
+
+   Both outputs are read to their end, standard error on a thread of its
+   own: cvc5 blocks once it has filled the pipe of either, so reading one
+   after the other would leave it waiting on the pipe not being read, and
+   Kind 2 waiting on the other. The process is then reaped. *)
+let run_cvc5_proof smt_file =
+  let prog = Flags.Smt.cvc5_bin () in
+  let argv = Array.of_list (prog :: cvc5_proof_args () @ [smt_file]) in
+  let out_r, out_w = pipe_for_child () in
+  let err_r, err_w = pipe_for_child () in
+  let pid =
+    try Unix.create_process prog argv Unix.stdin out_w err_w
+    with Unix.Unix_error (e, _, _) ->
+      List.iter Unix.close [out_r; out_w; err_r; err_w];
+      failwith
+        (Printf.sprintf "Could not run cvc5 (%s): %s" prog (Unix.error_message e))
+  in
+  (* The child has its own copies of the write ends: without closing
+     ours, the reads below would never see the end of the output *)
+  Unix.close out_w;
+  Unix.close err_w;
+  let out_ic = Unix.in_channel_of_descr out_r in
+  let err_ic = Unix.in_channel_of_descr err_r in
+  let err = ref "" in
+  let err_reader =
+    Thread.create (fun () -> try err := read_all err_ic with Sys_error _ -> ()) ()
+  in
+  let out =
+    Fun.protect
+      ~finally:(fun () ->
+        Thread.join err_reader;
+        close_in_noerr out_ic;
+        close_in_noerr err_ic)
+      (fun () ->
+        try read_all out_ic
+        with e ->
+          (* Do not leave cvc5 running, or the stderr reader waiting on it *)
+          (try Unix.kill pid Sys.sigkill with Unix.Unix_error _ -> ());
+          ignore (waitpid_no_eintr pid);
+          raise e)
+  in
+  let status = waitpid_no_eintr pid in
+  status, out, !err
+
 let generate_cpc_proof dirname smt_file =
-  let cmd =
-    Printf.sprintf "%s %s" (cvc5_proof_cmd ()) smt_file
-  in
-  let (in_ch, _, _) =
-    Unix.open_process_full cmd (Unix.environment ())
-  in
-  cpc_proof_from_chan dirname in_ch
+  let status, out, err = run_cvc5_proof smt_file in
+  match status with
+  | Unix.WEXITED 0 -> cpc_proof_from_string dirname out
+  | _ ->
+    let how = match status with
+      | Unix.WEXITED c -> Printf.sprintf "exited with status %d" c
+      | Unix.WSIGNALED s -> "was killed by signal " ^ string_of_signal s
+      | Unix.WSTOPPED s -> "was stopped by signal " ^ string_of_signal s
+    in
+    let said =
+      (* cvc5 reports errors on its standard output, as SMT-LIB responses,
+         and some on its standard error *)
+      match String.trim out, String.trim err with
+      | "", "" -> ""
+      | o, "" | "", o -> ":\n" ^ o
+      | o, e -> ":\n" ^ o ^ "\n" ^ e
+    in
+    failwith
+      (Printf.sprintf "cvc5 %s while generating a proof for %s (command: %s %s)%s"
+         how smt_file (cvc5_proof_cmd ()) smt_file said)
 
   let mk_k_ind_proof_step_kind_2 k = 
     
