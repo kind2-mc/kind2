@@ -1,0 +1,8 @@
+-- A tuple index above 2^62 - 1 is reported as out of bounds
+-- (https://github.com/kind2-mc/kind2/issues/1907). Kind 2 used to fail with
+-- `Failure("int_of_string")` on it.
+
+node top (t: [int, int]) returns (y: int);
+let
+  y = t[4611686018427387904];
+tel

@@ -42,8 +42,12 @@ let cvc5_proof_args () =
   in
   List.rev args
 
-let cvc5_proof_cmd () =
-  String.concat " " (Flags.Smt.cvc5_bin () :: cvc5_proof_args ())
+(* Command line that runs cvc5 on [smt_file] to dump a proof. It is quoted,
+   as the paths may contain spaces or other characters special to the
+   shell. *)
+let cvc5_proof_cmd smt_file =
+  Filename.quote_command (Flags.Smt.cvc5_bin ())
+    (cvc5_proof_args () @ [smt_file])
 
 let safety_proofname_cpc = "safety_proof.cpc"
 let kind_2_proofname_cpc = "kind_2_proof.cpc"
@@ -350,8 +354,8 @@ let generate_cpc_proof dirname smt_file =
       | o, e -> ":\n" ^ o ^ "\n" ^ e
     in
     failwith
-      (Printf.sprintf "cvc5 %s while generating a proof for %s (command: %s %s)%s"
-         how smt_file (cvc5_proof_cmd ()) smt_file said)
+      (Printf.sprintf "cvc5 %s while generating a proof for %s (command: %s)%s"
+         how smt_file (cvc5_proof_cmd smt_file) said)
   in
   match status with
   | Unix.WEXITED 0 when String.trim answer = "unsat" ->

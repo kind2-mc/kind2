@@ -2921,7 +2921,8 @@ let z3_cmd = "z3 -smt2 -in"
 let cvc5_cmd = "cvc5 --lang=smt2 --incremental --ext-rew-prep=use --full-saturate-quant"
 let yices2_cmd = "yices-smt2 --incremental"
 
-let goto_cert_dir="cd $(dirname \"$(which \"$0\")\")\n"
+(* Quoted, as the directory of the certificates may contain spaces *)
+let goto_cert_dir="cd \"$(dirname \"$(which \"$0\")\")\"\n"
 
 let select_solver_script =
   Format.sprintf
@@ -2957,18 +2958,21 @@ let fecc_checker_script =
   "cat FECC_prelude.smt2 observer_sys.smt2 FECC.smt2 | $solver"
 
 
-let certify_observer filename name =
-  KEvent.log L_note "@{<b>Generating %s certificate@}" name;
-  let cmd_l =
+(* Command line that runs Kind 2 again with the arguments of this run, on
+   [file] instead of the input file. It is quoted, as the arguments may
+   contain spaces or other characters special to the shell. *)
+let rerun_kind2_cmd file =
+  let args =
     Array.to_list Sys.argv
+    |> List.tl
     |> List.filter (fun s -> s <> (Flags.input_file ()))
   in
+  Filename.quote_command Sys.argv.(0) (args @ [file])
 
-  let cmd =
-    asprintf "%a %s"
-      (pp_print_list pp_print_string " ") cmd_l
-      filename
-  in
+
+let certify_observer filename name =
+  KEvent.log L_note "@{<b>Generating %s certificate@}" name;
+  let cmd = rerun_kind2_cmd filename in
   Debug.certif "Second run with: %s" cmd;
 
   match Sys.command cmd with
@@ -3120,15 +3124,7 @@ let generate_all_proofs uid input sys =
     in
 
     let rerun_kind2_on_fec dirname =
-       let cmd_l =
-          Array.to_list Sys.argv
-          |> List.filter (fun s -> s <> (Flags.input_file ()))
-        in
-      let cmd =
-          asprintf "%a %s"
-            (pp_print_list pp_print_string " ") cmd_l
-            (Filename.concat dirname "FEC.kind2")
-        in
+      let cmd = rerun_kind2_cmd (Filename.concat dirname "FEC.kind2") in
       match Sys.command cmd with
       | 0 | 20 -> ()
       | c -> failwith ("FEC Kind2 run failed: " ^ string_of_int c)

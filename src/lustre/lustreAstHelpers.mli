@@ -246,7 +246,7 @@ val rename_contract_vars : expr -> expr
 val name_of_prop : Lib.position -> HString.t option -> LustreAst.prop_kind -> HString.t
 (** Get the name associated with a property *)
 
-val get_const_num_value : expr -> int option
+val get_const_num_value : expr -> Numeral.t option
 
 val fold_lustre_ty : ?into_ty_args:bool -> (expr -> 'a) -> 'a -> ('a -> 'a -> 'a) -> lustre_type -> 'a
 (** `fold_lustre_ty f init op ty` folds over the type `ty` with initial value `init`,

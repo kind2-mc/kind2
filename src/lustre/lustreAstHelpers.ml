@@ -2526,7 +2526,7 @@ let name_of_prop pos name k =
 
 let get_const_num_value = function
   | Const (_, Num x) ->
-    int_of_string_opt (HString.string_of_hstring x)
+    Some (Numeral.of_string (HString.string_of_hstring x))
   | _ -> None
 
 (* Convert identifiers present in `new_func_ids` to calls with no args *)

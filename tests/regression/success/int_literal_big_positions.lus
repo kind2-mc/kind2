@@ -1,0 +1,24 @@
+-- An integer literal above 2^62 - 1, the largest OCaml native integer, is
+-- accepted in every position (https://github.com/kind2-mc/kind2/issues/1907).
+--
+-- Kind 2 used to fail with `Failure("int_of_string")` on such a literal on the
+-- left of a comparison, in a constant expression, and as a subrange bound,
+-- while accepting it in other positions.
+--
+-- The tuple checks cover the in-bounds path of tuple indices, which are now
+-- read with arbitrary precision. An index this large is out of bounds; see
+-- tests/regression/error/tuple_index_big_literal.lus and
+-- tests/regression/error/tuple_update_index_big_literal.lus.
+
+type T = subrange [0, 4611686018427387904] of int;
+
+node top (x: int; s: T; t: [int, int]) returns ();
+let
+  check "cmp_lhs" (x = 0) => (4611686018427387904 > x);
+  check "cmp_rhs" (x = 0) => (x + 1 < 4611686018427387904);
+  check "minus" (x = 0) => (x - 4611686018427387904 < 0);
+  check "const_expr" (x = 0) => (x = -4611686018427387904 + 4611686018427387904);
+  check "subrange" s <= 4611686018427387904;
+  check "tuple_proj" t[1] = t[1];
+  check "tuple_update" (t[1 := x])[1] = x;
+tel
