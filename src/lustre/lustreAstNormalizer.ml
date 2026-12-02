@@ -96,6 +96,12 @@ exception Call_in_measure_not_supported of Lib.position * NI.t
    other than an input of the function (see [normalize_contract]) *)
 exception Measure_not_supported of Lib.position
 
+(* An index variable of an array definition, an argument of a node call, that
+   ranges over a dimension whose size is a constant too large for the call to
+   be expanded into one instance per index (see [index_types_of_array_type]):
+   the position of the definition, the index variable and the size *)
+exception Array_index_range_too_large of Lib.position * HString.t * HString.t
+
 type warning_kind = 
   | UnguardedPreWarning of A.expr
   | UseOfAssertionWarning
@@ -544,10 +550,14 @@ let rec index_types_of_array_type pos ty =
   | A.ArrayType (_, (inner_ty, size_expr)) -> (
     let r = index_types_of_array_type pos inner_ty in
     let index_ty = mk_index_type pos size_expr in
-    match size_expr with 
-    | A.Const (_, A.Num n) -> 
-      (Some (n |> HString.string_of_hstring |> int_of_string), size_expr, index_ty) :: r 
-    | _ -> (None, size_expr, index_ty) :: r 
+    (* A size too large for a native integer, which constant folding can
+       produce from small literals, is treated as one that is not known
+       statically: the node calls over the index variables are then not
+       expanded into one instance per index, as for a symbolic size *)
+    match size_expr with
+    | A.Const (_, A.Num n) ->
+      (n |> HString.string_of_hstring |> int_of_string_opt, size_expr, index_ty) :: r
+    | _ -> (None, size_expr, index_ty) :: r
     )
   | _ -> []
 
@@ -1220,7 +1230,7 @@ let index_statically_in_bounds info idx_val idx size =
   let eval = eval_const_int info in
   let size_val = eval size in
   match idx_val, size_val with
-  | Some i, Some n -> 0 <= i && i < n
+  | Some i, Some n -> Numeral.(leq zero i && lt i n)
   | _ ->
     match idx with
     | A.Ident (_, v) -> (
@@ -1228,7 +1238,7 @@ let index_statically_in_bounds info idx_val idx size =
       | Some (_, vsize, _, _) ->
         expr_equal vsize size
         || (match eval vsize, size_val with
-            | Some m, Some n -> m <= n
+            | Some m, Some n -> Numeral.leq m n
             | _ -> false)
       | None -> false
     )
@@ -1531,6 +1541,10 @@ let rec normalize adt_map ctx inlinable_funcs uf_callable_funcs (decls:LustreAst
       | _ -> LustreSyntaxChecks.CallInDecreasesMeasure (NI.get_user_name id)
     in
     Error (`LustreSyntaxChecksError (pos, kind))
+  | exception Array_index_range_too_large (pos, i, size) ->
+    Error
+      (`LustreSyntaxChecksError
+         (pos, LustreSyntaxChecks.ArrayIndexRangeTooLargeInNodeArgument (i, size)))
   | exception Measure_not_supported pos ->
     Error
       (`LustreSyntaxChecksError
@@ -2235,6 +2249,7 @@ and normalize_contract info node_id map is_extern ivars ovars (p, items) =
            index variables are expanded into one instance per index, when the
            sizes are known *)
         let vars_of_calls = AH.vars_of_node_calls expr in
+        check_index_ranges_expandable info pos2 vars_of_calls;
         let sizes =
           List.filter_map (fun i ->
             if A.SI.mem i vars_of_calls then
@@ -2416,6 +2431,19 @@ and add_array_def_indices info pos ty is =
     index_types
   in { info with inductive_variables = ivars}
 
+(* Raises [Array_index_range_too_large] if an index variable in
+   [vars_of_calls], the variables the node calls of the definition at [pos]
+   depend on, ranges over a constant size too large for the calls to be
+   expanded into one instance per index. A symbolic size is reported by
+   [LustreSyntaxChecks] *)
+and check_index_ranges_expandable info pos vars_of_calls =
+  StringMap.iter (fun i (size_opt, size, _, _) ->
+    match size_opt, size with
+    | None, A.Const (_, A.Num n) when A.SI.mem i vars_of_calls ->
+      raise (Array_index_range_too_large (pos, i, n))
+    | _ -> ())
+    info.inductive_variables
+
 (* The definition of the local [id] of an array comprehension under lazy
    guards is the element [id[is]] being defined where the guards do not hold
    (see [LustreDesugarArrayComprehensions]), which stands for any value of
@@ -2481,6 +2509,7 @@ and normalize_equation info node_id map = function
       | _ -> 1
     in
     let vars_of_calls = AH.vars_of_node_calls expr in
+    check_index_ranges_expandable info pos vars_of_calls;
     let array_sizes =
       StringMap.fold
         (fun v (size_opt, _, _, _) acc ->
@@ -2657,7 +2686,7 @@ and mk_array_access_obligation ?(previous = false) info node_id map pos size idx
         let idx_pos = AH.pos_of_expr idx in
         if Lib.is_dummy_pos idx_pos then pos else idx_pos
       in
-      let nonneg = match idx_val with Some i -> i >= 0 | None -> false in
+      let nonneg = match idx_val with Some i -> Numeral.(geq i zero) | None -> false in
       let src_size, display = display_outside_binders pos shadowed size in
       let gids2 =
         mk_array_bounds_obligation info node_id pos ~nonneg ~previous ~display

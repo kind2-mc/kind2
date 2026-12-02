@@ -3948,7 +3948,7 @@ and eq_type_array: tc_context -> (LA.lustre_type * LA.expr) -> (LA.lustre_type *
   R.ifM (eq_lustre_type ctx ty1 ty2)
     (* Are the array sizes equal numerals? *)
     ( match IC.eval_int_expr ctx e1, IC.eval_int_expr ctx e2 with
-      | Ok l1,  Ok l2  -> R.ok (l1 = l2)
+      | Ok l1,  Ok l2  -> R.ok (Numeral.equal l1 l2)
       | Error _ , _ | _, Error _ ->
         (* Are the array sizes syntactically identical? *)
         match LH.syn_expr_equal None e1 e2 with

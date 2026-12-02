@@ -1,0 +1,15 @@
+-- An array size that constant folding evaluates above 2^62 - 1, the largest
+-- native integer of OCaml, from small literals
+-- (https://github.com/kind2-mc/kind2/issues/1905).
+--
+-- The size used to wrap around, to -4 here; then, once folded with arbitrary
+-- precision, the frontend failed reading it as a native integer.
+
+const Max: int = 4611686018427387903; -- 2^62 - 1
+
+node main(x: int) returns (a: int^(Max * 4); ok: bool);
+let
+  a = (x foreach i)^(Max * 4);
+  ok = a[Max * 3] = x;
+  --%PROPERTY ok;
+tel

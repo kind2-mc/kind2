@@ -1,0 +1,33 @@
+-- Constant integer expressions are evaluated with arbitrary precision, as
+-- Lustre integers are unbounded (https://github.com/kind2-mc/kind2/issues/1905).
+--
+-- Kind 2 used to fold them with OCaml's native 63-bit integers, which wrap
+-- around on overflow, and to fail on a literal above 2^62 - 1, the largest
+-- of them.
+
+const Max: int = 4611686018427387903; -- 2^62 - 1
+const Big: int = Max + 1;
+
+node top (x: int) returns (y: int);
+let
+  y = x + Max;
+
+  check "add" Max + 1 > 0;
+  check "add_global" Big = 4611686018427387904;
+  check "sub" -Max - 2 < 0;
+  check "neg" -(-Max - 1) = Big;
+  check "mul" Max * 4 = 18446744073709551612;
+  check "mul_sq" Big * Big = 21267647932558653966460912964485513216;
+  check "div" (Big * Big) div Big = Big;
+  check "div_neg" (-Big * 3 - 1) div Big = -4;
+  check "mod" (Max * Max) mod 10 = 9;
+  check "mod_neg" (-Big * 3 - 1) mod Big = Max;
+  check "literal" 4611686018427387904 > Max;
+  check "literal_big" 100000000000000000000000000000 div 10 = 10000000000000000000000000000;
+  check "ite" (if Max + 1 > 0 then 1 else 2) = 1;
+  check "index" [10, 20, 30][Big - Max] = 20;
+
+  -- Symbolic operands, as the solver sees them
+  check "sym_add" x = Max => y = 2 * Max;
+  check "sym_cmp" x = Max => x + 1 > Max;
+tel

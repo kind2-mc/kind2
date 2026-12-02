@@ -1,0 +1,18 @@
+-- Lustre integers are unbounded: constant integer expressions are evaluated
+-- with arbitrary precision (https://github.com/kind2-mc/kind2/issues/1905).
+--
+-- Kind 2 used to fold constant integer expressions with OCaml's native
+-- 63-bit integers, which wrap around on overflow: since 4611686018427387903
+-- is 2^62 - 1, the largest of them, '4611686018427387903 + 1' was folded to
+-- -2^62 and the false property below was reported valid.
+--
+-- The test is judged by its exit code only, so this is the only property:
+-- the symbolic counterpart, which is valid, is checked in
+-- success/int_const_big_arith.lus
+
+node main() returns (p_false: bool);
+let
+  p_false = (4611686018427387903 + 1) < 0;
+  --%PROPERTY p_false;
+  --%MAIN;
+tel

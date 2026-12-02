@@ -1,0 +1,22 @@
+-- An index variable of an array comprehension passed to a node call, over a
+-- dimension whose constant size is too large for the call to be expanded into
+-- one instance per index, is reported as an error
+-- (https://github.com/kind2-mc/kind2/issues/1905).
+--
+-- The size, 2^64 - 4, used to wrap around to -4; once folded with arbitrary
+-- precision, the frontend failed with an assertion.
+
+const Max: int = 4611686018427387903; -- 2^62 - 1
+
+node inc(y: int) returns (z: int);
+let
+  z = y + 1;
+tel
+
+node main(x: int) returns (a: int^(Max * 4); b: int^(Max * 4); ok: bool);
+let
+  a = (x foreach i)^(Max * 4);
+  b = (inc(a[i]) foreach i)^(Max * 4);
+  ok = b[Max * 3] = x + 1;
+  --%PROPERTY ok;
+tel
