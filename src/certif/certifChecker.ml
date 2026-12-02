@@ -2921,7 +2921,8 @@ let z3_cmd = "z3 -smt2 -in"
 let cvc5_cmd = "cvc5 --lang=smt2 --incremental --ext-rew-prep=use --full-saturate-quant"
 let yices2_cmd = "yices-smt2 --incremental"
 
-let goto_cert_dir="cd $(dirname \"$(which \"$0\")\")\n"
+(* Quoted, as the directory of the certificates may contain spaces *)
+let goto_cert_dir="cd \"$(dirname \"$(which \"$0\")\")\"\n"
 
 let select_solver_script =
   Format.sprintf

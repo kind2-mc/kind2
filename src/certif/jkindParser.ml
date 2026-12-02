@@ -57,24 +57,26 @@ let jk_init_flag = StateVar.mk_init_flag jkind_scope
    transition relation. Everything is disabled so that JKind only produces one
    file [<file.lus>.bmc.smt2] containing one instance of the transition
    relation and the state variables. *)
+(* Each option and each value is an argument of its own, as the command line
+   is quoted *)
 let jkind_options = [
   "-scratch";
   "-no_inv_gen";
   "-no_k_induction";
-  "-pdr_max 0";
-  "-n 0";
+  "-pdr_max"; "0";
+  "-n"; "0";
   "-scratch";
-  "-solver z3" (* We use z3 here but any SMT2lib solver would work *)
+  "-solver"; "z3" (* We use z3 here but any SMT2lib solver would work *)
 ]
 
 
-(* Create command line to call JKind *)
+(* Create command line to call JKind on [file], with its error messages
+   written to [errors]. It is quoted, as the paths may contain spaces or
+   other characters special to the shell. *)
 let jkind_command_line file errors =
-  let jkind = Flags.Certif.jkind_bin () in
-  let file_red =
-    (* if Debug.mode "fec" then [file] *)
-    (* else *) [file; ">/dev/null 2>"; errors] in
-  String.concat " " (jkind :: jkind_options @ file_red)
+  Filename.quote_command (Flags.Certif.jkind_bin ())
+    ~stdout:Filename.null ~stderr:errors
+    (jkind_options @ [file])
 
 
 (******************************************)

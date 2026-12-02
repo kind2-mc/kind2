@@ -50,7 +50,7 @@ type error_kind = Unknown of string
   | AssumptionOnCurrentOutput of HString.t
   | NoValueForRecordField of HString.t
   | IlltypedFieldProjection of tc_type
-  | TupleIndexOutOfBounds of int * tc_type
+  | TupleIndexOutOfBounds of Numeral.t * tc_type
   | IlltypedTupleProjection of tc_type
   | NonConcreteTupleProjection of LA.expr 
   | UnequalIteBranchTypes of tc_type * tc_type
@@ -152,7 +152,7 @@ let error_message kind = match kind with
   | AssumptionOnCurrentOutput id -> "Refinement type references an illegal variable '"  ^ HString.string_of_hstring id ^ "' (either an assumption on the current value of an output, or an out-of-scope type argument)"
   | NoValueForRecordField id -> "No value given for field '" ^ HString.string_of_hstring id ^ "'"
   | IlltypedFieldProjection ty -> "Cannot project field out of expression of type " ^ string_of_tc_type ty
-  | TupleIndexOutOfBounds (id, ty) -> "Index " ^ string_of_int id ^ " is out of bounds for tuple type " ^ string_of_tc_type ty
+  | TupleIndexOutOfBounds (id, ty) -> "Index " ^ Numeral.string_of_numeral id ^ " is out of bounds for tuple type " ^ string_of_tc_type ty
   | IlltypedTupleProjection ty -> "Cannot project field out of non tuple type " ^ string_of_tc_type ty
   | NonConcreteTupleProjection e -> "Tuple projection '" ^ LA.string_of_expr e ^ "' must be a concrete natural number"
   | UnequalIteBranchTypes (ty1, ty2) -> "Expected equal types of each if-then-else or when-then-else branch but found: "
@@ -1768,11 +1768,11 @@ and infer_type_expr': tc_context -> NI.t option -> LA.expr -> (tc_type * LA.expr
     | LA.TupleType (_, tys) -> (
       match i with 
       | LA.Const (_, LA.Num n) -> 
-        let n = n |> HString.string_of_hstring |> int_of_string in
-        if List.length tys <= n
+        let n = n |> HString.string_of_hstring |> Numeral.of_string in
+        if Numeral.(leq (of_int (List.length tys)) n)
         then type_error pos (TupleIndexOutOfBounds (n, ty))
         else 
-          let* ty = expand_type_syn_reftype_history ctx (List.nth tys n) in 
+          let* ty = expand_type_syn_reftype_history ctx (List.nth tys (Numeral.to_int n)) in 
           R.ok (ty, LA.IndexAccess (pos, e, i, k), [])
       | _ -> type_error pos (NonConcreteTupleProjection i) 
     )
@@ -2410,15 +2410,15 @@ and check_type_record_proj: Lib.position -> tc_context -> NI.t option -> LA.expr
         (type_error pos (UnificationFailed (exp_ty, fty))))
   | rec_ty, _, _ -> type_error (LH.pos_of_expr expr) (IlltypedFieldProjection rec_ty)
 
-and check_type_tuple_proj : Lib.position -> tc_context -> NI.t option -> LA.expr -> int -> tc_type -> (LA.expr * [> warning] list, [> error]) result =
+and check_type_tuple_proj : Lib.position -> tc_context -> NI.t option -> LA.expr -> Numeral.t -> tc_type -> (LA.expr * [> warning] list, [> error]) result =
   fun pos ctx nname expr idx exp_ty ->
   let* ty, expr', warnings = infer_type_expr ctx nname expr in
   let* ty' = expand_type_syn_reftype_history ctx ty in
   match ty' with
   | TupleType (_, tys) ->
-    if List.length tys <= idx
+    if Numeral.(leq (of_int (List.length tys)) idx)
     then type_error pos (TupleIndexOutOfBounds (idx, ty'))
-    else R.ok (List.nth tys idx)
+    else R.ok (List.nth tys (Numeral.to_int idx))
     >>= fun ity ->
     R.ifM (eq_lustre_type ctx ity exp_ty)
       (R.ok (expr', warnings))
