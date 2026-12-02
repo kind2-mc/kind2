@@ -1,0 +1,8 @@
+type Nat = subtype { n: int | n >= 0 };
+type R = struct { a: Nat^3 };
+const C: R = R { a = (0 - i foreach i)^3 };
+node N(x: int) returns (y: bool);
+let
+  y = C.a[1] <= 0;
+  --%PROPERTY y;
+tel

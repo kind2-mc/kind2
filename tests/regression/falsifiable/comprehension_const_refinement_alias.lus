@@ -1,0 +1,12 @@
+type Nat = subtype { n: int | n >= 0 };
+type Weird<A> = Nat^3;
+node Inner<T>(const k: T; x: int) returns (y: bool);
+const C: Weird<T> = (0 - i foreach i)^3;
+let
+  y = x = x;
+tel
+node N(x: int) returns (y: bool);
+let
+  y = Inner@<bool>(true, x);
+  --%PROPERTY y;
+tel
