@@ -64,20 +64,19 @@ val desugar_array_comprehensions :
     is not supported, and for one that carries the subtype obligation of a
     construction, which inlining its definition would drop.
 
-    The declaration of a removed constant is the only source of the obligation
-    of a refinement type in its declared type, so a carrier of that type,
-    defined by the same expression, is declared in its place: a function with
-    the name of the constant among [decls] for a global one, and a fresh local
-    of the enclosing node for a local one. The function is the transparent one
-    {!LustreConstantsToFunctions.gen_const_functions} builds for a global
-    constant, and carries the obligation the same way; it is not accompanied by
-    the imported companion that function adds under [--enable CONTRACTCK], so
-    the type of such a constant is not checked for realizability. A local
-    carrier is also declared where the declared type mentions a type parameter
-    of the node, since whether it carries a refinement is only settled once the
-    node is instantiated. Returns [ctx] with the carrier functions among its
-    nodes and the constants they replace removed. Must run before
-    [desugar_array_comprehensions]. *)
+    Removing a declaration removes the obligation of a refinement type in its
+    declared type too, so a carrier of that type, defined by the same
+    expression, is declared in its place. For
+
+    {[ const C: Nat^3 = (0 - i foreach i)^3; ]}
+
+    a function with output [C: Nat^3] joins [decls] and reports the obligation
+    (see {!LustreConstantsToFunctions.defined_constant_function}); a local
+    constant gets a fresh local of its node, as it does when its type mentions
+    a type parameter, whose refinement appears only once the node is
+    instantiated. A global carrier has no imported companion, so its type goes
+    unchecked for realizability. Returns [ctx] with the carriers among its
+    nodes. Must run before [desugar_array_comprehensions]. *)
 val inline_comprehension_constants :
   TypeCheckerContext.tc_context -> LustreAst.t -> LustreAst.t ->
   (TypeCheckerContext.tc_context * LustreAst.t * LustreAst.t, [> error]) result

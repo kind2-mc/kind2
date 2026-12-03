@@ -53,7 +53,7 @@ module AH = LustreAstHelpers
 module Chk = LustreTypeChecker
 module Ctx = TypeCheckerContext
 module GI = GeneratedIdentifiers
-module NI = NodeId
+module LCF = LustreConstantsToFunctions
 
 let (let*) = R.(>>=)
 
@@ -759,19 +759,16 @@ let subst_node ctx sigma (node_id, ext, opac, nps, cctds, ctds, nlds, nis, co) =
         nlds @ carrier_decls, nis @ carrier_eqs, co)
 
 (** The function that carries the refinement-type obligation of a removed
-    global constant: the transparent one [LustreConstantsToFunctions] builds
-    for a global constant, without its imported companion *)
+    global constant. It is built where the declarations are removed, which is
+    after the nodes are type checked, so it is type checked here on its own, in
+    a throwaway context where the constant it replaces is gone *)
 let const_carrier_func ctx (s, id, ty, e) =
-  let p = s.A.start_pos in
-  let node_id = NI.mk_node_id ~node_type:NI.DefinedConstant id in
-  let ops = [p, id, ty, A.ClockTrue] in
-  let nis = [A.Body (A.Equation (p, A.StructDef (p, [A.SingleIdent (p, id)]), e))] in
-  let ctx = Ctx.remove_const ctx id in
-  let ctx = Ctx.add_ty_node ctx node_id (A.TArr (p, A.GroupType (p, []), ty)) true in
-  let ctx = Ctx.add_node_param_attr ctx node_id [] in
-  ctx,
-  A.FuncDecl (s, (node_id, false, A.Transparent, [], [], ops, [], nis, None),
-              A.{ is_lemma = false; is_rec = false })
+  let ctx', func = LCF.defined_constant_function ctx s id ty e in
+  (* Both bindings of the constant have to go, or declaring the output of the
+     function at its name is a redeclaration *)
+  let check_ctx = Ctx.remove_ty (Ctx.remove_const ctx id) id in
+  let* _ = Chk.type_check_infer_nodes_and_contracts check_ctx [func] in
+  R.ok (ctx', func)
 
 let inline_comprehension_constants ctx consts decls =
   let* sigma, consts, carriers =
@@ -812,10 +809,10 @@ let inline_comprehension_constants ctx consts decls =
   in
   (* The carriers of the removed global constants go with the nodes, so that
      the comprehensions in their definitions are lowered as any other *)
-  let ctx, carrier_funcs =
-    List.fold_left (fun (ctx, acc) carrier ->
-      let ctx, func = const_carrier_func ctx carrier in
-      ctx, acc @ [func]
+  let* ctx, carrier_funcs =
+    R.seq_chain (fun (ctx, acc) carrier ->
+      let* ctx, func = const_carrier_func ctx carrier in
+      R.ok (ctx, acc @ [func])
     ) (ctx, []) carriers
   in
   R.ok (ctx, consts, decls @ carrier_funcs)
