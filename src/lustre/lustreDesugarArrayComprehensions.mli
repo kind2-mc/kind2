@@ -54,7 +54,7 @@ val desugar_array_comprehensions :
   TypeCheckerContext.tc_context -> LustreAst.t ->
   (TypeCheckerContext.tc_context * LustreAst.t, [> error]) result
 
-(** [inline_comprehension_constants consts decls] replaces in the nodes,
+(** [inline_comprehension_constants ctx consts decls] replaces in the nodes,
     functions and contracts of [decls] the constants whose definition
     contains an array comprehension, possibly through another such constant,
     with their definitions, and removes their declarations from the global
@@ -62,7 +62,21 @@ val desugar_array_comprehensions :
     nodes. Returns an error if such a constant is used in a type, or in a
     ghost constant or a decreases clause of a contract, where a comprehension
     is not supported, and for one that carries the subtype obligation of a
-    construction, which inlining its definition would drop. Must run before
-    [desugar_array_comprehensions]. *)
+    construction, which inlining its definition would drop.
+
+    Removing a declaration removes the obligation of a refinement type in its
+    declared type too, so a carrier of that type, defined by the same
+    expression, is declared in its place. For
+
+    {[ const C: Nat^3 = (0 - i foreach i)^3; ]}
+
+    a function with output [C: Nat^3] joins [decls] and reports the obligation
+    (see {!LustreConstantsToFunctions.defined_constant_function}); a local
+    constant gets a fresh local of its node, as it does when its type mentions
+    a type parameter, whose refinement appears only once the node is
+    instantiated. A global carrier has no imported companion, so its type goes
+    unchecked for realizability. Returns [ctx] with the carriers among its
+    nodes. Must run before [desugar_array_comprehensions]. *)
 val inline_comprehension_constants :
-  LustreAst.t -> LustreAst.t -> (LustreAst.t * LustreAst.t, [> error]) result
+  TypeCheckerContext.tc_context -> LustreAst.t -> LustreAst.t ->
+  (TypeCheckerContext.tc_context * LustreAst.t * LustreAst.t, [> error]) result

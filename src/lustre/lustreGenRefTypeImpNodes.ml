@@ -198,19 +198,25 @@ let contract_node_decl_to_contracts
 
 let node_decl_to_contracts 
 = fun pos ctx (node_id, extern, _, params, inputs, outputs, locals, _, contract) is_func ->
-  if NI.get_node_type node_id = TypeAscription then R.ok ([], ctx, NI.Map.empty) else
+  (* The functions generated for a type ascription and for a constant defined
+     by a comprehension constrain no caller: only their type can be unrealizable,
+     and it is reported of the type itself *)
+  if NI.get_node_type node_id = TypeAscription
+     || NI.get_node_type node_id = DefinedConstant
+  then R.ok ([], ctx, NI.Map.empty) else
   let base_contract = match contract with | None -> [] | Some (_, contract) -> contract in 
   let contract_ctx = Chk.add_full_node_ctx ctx node_id params inputs outputs locals in
   let* contract', gids =
     mk_generated_env_contract_eqs contract_ctx node_id base_contract
   in
-  (* A constant that carries the subtype obligation of a construction is read
-     nowhere, and its type is the construction's, whose realizability is
-     reported of the type itself *)
-  let locals_as_outputs = List.map (fun local_decl -> match local_decl with 
+  (* A local that carries the subtype obligation of a construction or of an
+     inlined constant is read nowhere, and its type is the one whose
+     realizability is reported of the type itself *)
+  let locals_as_outputs = List.map (fun local_decl -> match local_decl with
     | A.NodeConstDecl (_, (FreeConst (_, id, _) | TypedConst (_, id, _, _)))
     | A.NodeVarDecl (_, (_, id, _, _))
-      when GI.var_is_const_subtype_check id -> None
+      when GI.var_is_const_subtype_check id
+           || GI.var_is_comprehension_const_check id -> None
     | A.NodeConstDecl (pos, FreeConst (_, id, ty)) 
     | A.NodeConstDecl (pos, TypedConst (_, id, _, ty)) ->  Some (pos, id, ty, A.ClockTrue)
     | A.NodeVarDecl (pos, (_, id, ty, cl)) -> 

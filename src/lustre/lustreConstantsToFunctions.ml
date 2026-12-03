@@ -241,6 +241,23 @@ let rec ty_contains_gids ctx ni ty =
   | A.Bool _ | A.Int _ | A.Real _ | A.SBitVector _ | A.UBitVector _
   | A.UserType _ -> false
 
+(* The transparent function a global constant with a definition becomes: its
+   output is the constant, at its declared type, so that the declared type
+   yields the obligation of a refinement type in it. Also returns the context
+   with the constant replaced by the function, as every caller needs. *)
+let defined_constant_function ctx s id ty e =
+  let p = s.A.start_pos in
+  let user_name = GI.const_subtype_check_source id in
+  let node_id = NI.mk_node_id ~node_type:NI.DefinedConstant ?user_name id in
+  let ops = [p, id, ty, A.ClockTrue] in
+  let nis = [A.Body (A.Equation (p, A.StructDef (p, [A.SingleIdent (p, id)]), e))] in
+  let ctx = Ctx.remove_const ctx id in
+  let ctx = Ctx.add_ty_node ctx node_id (A.TArr (p, A.GroupType (p, []), ty)) true in
+  let ctx = Ctx.add_node_param_attr ctx node_id [] in
+  ctx,
+  A.FuncDecl (s, (node_id, false, A.Transparent, [], [], ops, [], nis, None),
+              A.{ is_lemma = false; is_rec = false })
+
 (* Convert free constants to imported functions without args if there are (will be) associated 
    generated identifiers *)
 let gen_const_functions ctx decls = 
@@ -278,26 +295,16 @@ let gen_const_functions ctx decls =
         acc_decls @ [decl], acc_new_func_ids, acc_ctx
     | A.ConstDecl (s, A.TypedConst (_, id, e, ty)) -> 
       if Ctx.type_contains_ref ctx ty then 
-        let p = s.start_pos in
-        let node_type = NI.DefinedConstant in 
-        let user_name = GI.const_subtype_check_source id in
-        let node_id = NI.mk_node_id ~node_type ?user_name id in
-        let ops = [s.start_pos, id, ty, A.ClockTrue] in
-        let nis = [A.Body (A.Equation (p, A.StructDef (p, [A.SingleIdent (p, id)]), e))] in 
-        let func_ty = A.TArr (p, GroupType (p, []), ty) in 
-        let acc_ctx = Ctx.remove_const acc_ctx id in
-        let acc_ctx = Ctx.add_ty_node acc_ctx node_id func_ty true in 
-        let acc_ctx = Ctx.add_node_param_attr acc_ctx node_id [] in
-        let func_decl1 =
-          A.FuncDecl (s, (node_id, false, Transparent, [], [], ops, [], nis, None), { is_lemma = false; is_rec = false })
-        in
+        let acc_ctx, func_decl1 = defined_constant_function acc_ctx s id ty e in
         (* A constant that carries the subtype obligation of a construction is
            read nowhere, and its type is the construction's, whose realizability
            is reported of the type itself *)
         (if List.mem `CONTRACTCK (Flags.enabled ())
             && not (GI.var_is_const_subtype_check id) then
           let func_decl2 =
+            let user_name = GI.const_subtype_check_source id in
             let node_id = NI.mk_node_id ~node_type:NI.FreeConstant ?user_name id in
+            let ops = [s.A.start_pos, id, ty, A.ClockTrue] in
             A.FuncDecl (s, (node_id, true, Default, [], [], ops, [], [], None), { is_lemma = false; is_rec = false })
           in
           acc_decls @ [func_decl1; func_decl2]

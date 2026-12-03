@@ -2872,12 +2872,14 @@ and compile_node_decl scc_map gids_map rec_decreases_map is_function is_rec is_l
         let ident = mk_ident i
         and index_types = compile_ast_type cstate ctx map ast_type in
         (* Locals introduced to desugar the 'last' operator and array
-           comprehensions, and to bind a shared match scrutinee, are Kind 2
-           generated and therefore invisible (not shown in counterexamples). *)
+           comprehensions, to bind a shared match scrutinee, and to carry the
+           obligation of an inlined constant, are Kind 2 generated and
+           therefore invisible (not shown in counterexamples). *)
         let over_indices = fun index index_type accum ->
           let source =
             if GI.var_is_last_local i || GI.var_is_array_comprehension i
                || GI.var_is_match_scrutinee i
+               || GI.var_is_comprehension_const_check i
             then N.Generated N.Plain
             else adt_source_for_index N.Local index
           in
@@ -3918,6 +3920,18 @@ and compile_node_decl scc_map gids_map rec_decreases_map is_function is_rec is_l
     let rexpr = match replace_expr with
       | Some expr -> LustreAstHelpers.substitute_naive (HString.mk_hstring ".inp") expr rexpr
       | None -> rexpr
+      in
+      (* The obligation of a constant defined by a comprehension is carried by
+         a generated local, and is reported over the constant the user wrote *)
+      let rexpr =
+        let sigma =
+          A.SI.fold (fun v acc ->
+            match GI.comprehension_const_check_source v with
+            | Some src -> (v, A.Ident (pos, src)) :: acc
+            | None -> acc
+          ) (AH.vars_without_node_call_ids rexpr) []
+        in
+        if sigma = [] then rexpr else AH.apply_subst_in_expr sigma rexpr
       in
       let srexpr =
         LDAT.string_of_expr_as_source

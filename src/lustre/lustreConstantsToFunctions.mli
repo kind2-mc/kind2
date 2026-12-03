@@ -58,3 +58,15 @@ val constants_to_calls :
 val gen_const_functions :
   Ctx.tc_context ->
   A.declaration list -> A.declaration list * A.ident list * Ctx.tc_context
+
+(** [defined_constant_function ctx span id ty e] is the transparent function a
+    global constant [id] with definition [e] and declared type [ty] becomes:
+    its output is [id] at type [ty], so that the declared type yields the
+    obligation of a refinement type in it, and its body is [id = e]. Also
+    returns [ctx] with the constant replaced by the function. Used both by
+    {!gen_const_functions} and, for a constant whose declaration is removed
+    earlier, by {!LustreDesugarArrayComprehensions}; the imported companion
+    {!gen_const_functions} adds under [--enable CONTRACTCK] is not part of it. *)
+val defined_constant_function :
+  Ctx.tc_context -> A.span -> HString.t -> A.lustre_type -> A.expr ->
+  Ctx.tc_context * A.declaration
