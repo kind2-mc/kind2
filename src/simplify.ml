@@ -782,6 +782,9 @@ let rec negate_nnf term = match Term.destruct term with
       | `SELECT _, _
       | `CONST_ARRAY _, _
       | `STORE, _
+      | `SET_UNION, _
+      | `SET_INTER, _
+      | `SET_DIFF, _
       | `IsConstructor _, _
       | `Selector _, _ -> Term.mk_not term
 
@@ -1193,6 +1196,18 @@ let const_array ty_array = function
 
  | _ -> assert false
 
+let set_op mk = function
+ | [a; b] -> atom_of_term (mk (term_of_nf a) (term_of_nf b))
+ | _ -> assert false
+
+let is_set_op t =
+  match Term.destruct t with
+  | Term.T.App (sym, _) -> (
+    match Symbol.node_of_symbol sym with
+    | `SET_UNION | `SET_INTER | `SET_DIFF -> true
+    | _ -> false )
+  | _ -> false
+
 (* The value of a constant array, if the term is one *)
 let const_array_value t =
   match Term.destruct t with
@@ -1208,6 +1223,11 @@ let select simplify_term_node model fterm = function
   | [a; _] when const_array_value (term_of_nf a) <> None ->
     Term.eval_t simplify_term_node
       (Option.get (const_array_value (term_of_nf a)))
+
+  (* Select from a set operation: the operation on the selects *)
+  | [a; i] when is_set_op (term_of_nf a) ->
+    Term.eval_t simplify_term_node
+      (Term.push_select (Term.mk_select (term_of_nf a) (term_of_nf i)))
 
   (* Select from a store: the stored value if the indexes are equal, a select
      from the array stored into otherwise *)
@@ -2123,6 +2143,10 @@ let rec simplify_term_node ?(split_eq=false) default_of_var uf_defs model fterm 
 
           (* array store *)
           | `STORE -> store args
+
+          | `SET_UNION -> set_op Term.mk_set_union args
+          | `SET_INTER -> set_op Term.mk_set_inter args
+          | `SET_DIFF -> set_op Term.mk_set_diff args
 
           | `CONST_ARRAY ty_array -> const_array ty_array args
 
@@ -3135,6 +3159,10 @@ let rec remove_ite' fterm args =
 
         (* Array store *)
         | `STORE -> store args
+
+        | `SET_UNION -> set_op Term.mk_set_union args
+        | `SET_INTER -> set_op Term.mk_set_inter args
+        | `SET_DIFF -> set_op Term.mk_set_diff args
 
         | `IsConstructor s ->
           (match args with

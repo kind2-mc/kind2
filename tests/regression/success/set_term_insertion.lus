@@ -1,0 +1,18 @@
+type R = struct { a: int; b: [int, bool] };
+type E = enum { A, B, C };
+
+node N(x, y: int; b: bool; e: E) returns (S: set<int>; T: set<[int, int, int]>; U: set<R>; V: set<E>);
+let
+  S = {x} + {x + y} -> pre S + {x} + {x + y};
+  T = {'(x, x, x)} -> pre T + {'(x, y, 2)};
+  U = {}@<R> + {R {a = x; b = '(y, b)}};
+  V = {A} + {e} -> pre V + {e};
+  check x in S and x + y in S;
+  check true -> pre x in S;
+  check true -> '(x, y, 2) in T;
+  check R {a = x; b = '(y, b)} in U;
+  check forall (r: R) r in U => r.a = x;
+  check A in V and e in V;
+  check not (x in {}@<int>);
+  check {1, 2} = {2} + {1};
+tel

@@ -765,6 +765,20 @@ and pp_print_app ?as_type safe pvar ppf = function
             (pp_print_term_node safe pvar) v
             
         | _ -> assert false)
+
+    | `SET_UNION | `SET_INTER | `SET_DIFF as s ->
+
+      let op = match s with
+        | `SET_UNION -> "+" | `SET_INTER -> "*" | `SET_DIFF -> "-"
+      in
+      (function
+        | [a; b] ->
+          Format.fprintf ppf
+            "@[<hv 2>(%a %s %a)@]"
+            (pp_print_term_node safe pvar) a
+            op
+            (pp_print_term_node safe pvar) b
+        | _ -> assert false)
         
     | `UF sym as s when Symbol.is_select (Symbol.mk_symbol s) ->
       pp_print_app ?as_type safe pvar ppf (`SELECT (UfSymbol.res_type_of_uf_symbol sym))
@@ -3523,6 +3537,17 @@ let mk_store expr1 expr2 expr3 =
   (* Types of expressions must be compatible *)
   mk_ternary eval_store type_of_store expr1 expr2 expr3
     
+
+(* Type of a set operation, as of an if-then-else of the two sets *)
+let type_of_set_op s t =
+  if Type.is_array s && Type.is_array t then type_of_a_a_a s t
+  else raise Type_mismatch
+
+let mk_set_union = mk_binary Term.mk_set_union type_of_set_op
+
+let mk_set_inter = mk_binary Term.mk_set_inter type_of_set_op
+
+let mk_set_diff = mk_binary Term.mk_set_diff type_of_set_op
 
 let is_store e = Term.is_store e.expr_init && Term.is_store e.expr_step
 

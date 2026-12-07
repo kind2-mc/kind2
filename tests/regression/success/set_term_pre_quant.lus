@@ -1,0 +1,9 @@
+node N(x: int) returns (S: set<int>);
+let
+  S = {x} -> pre S + {x};
+  check true -> pre x in pre (S + {x});
+  check forall (m: int) m in (S + {m});
+  check forall (m: int) not (m in (S - {m}));
+  check forall (m: int) m in S => m in (S * (S + {m}));
+  check exists (m: int) m in ({}@<int> + {m + x}) or x <> 0;
+tel

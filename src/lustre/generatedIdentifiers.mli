@@ -101,7 +101,6 @@ type t = {
     * LustreAst.expr) (* Obligation expression, for display *)
     list;
   empty_maps: (HString.t * LustreAst.lustre_type * LustreAst.lustre_type) list;
-  empty_sets: (HString.t * LustreAst.lustre_type) list;
   map_element_updates: (HString.t * 
     LustreAst.expr * 
     LustreAst.expr * 
@@ -114,17 +113,6 @@ type t = {
     LustreAst.expr *
     HString.t *
     LustreAst.lustre_type *
-    LustreAst.lustre_type) list;
-  set_insertions: (HString.t *
-    LustreAst.expr * 
-    LustreAst.expr * 
-    HString.t * 
-    LustreAst.lustre_type) list;
-  set_binops: (HString.t * 
-    LustreAst.expr * 
-    LustreAst.expr * 
-    HString.t *
-    LustreAst.binary_operator * 
     LustreAst.lustre_type) list;
   expanded_variables : StringSet.t;
   equations : equation list;

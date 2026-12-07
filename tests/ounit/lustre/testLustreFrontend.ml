@@ -278,6 +278,10 @@ let _ = run_test_tt_main ("frontend LustreSyntaxChecks error tests" >::: [
     match load_file "./lustreSyntaxChecks/ref_type_noninlinable_func.lus" with
     | Error (`LustreSyntaxChecksError (_, QuantifiedVariableInNodeArgument _)) -> true
     | _ -> false);
+  mk_test "set built from quantified variable passed to recursive function" (fun () ->
+    match load_file "./lustreSyntaxChecks/quant_set_arg_rec_func.lus" with
+    | Error (`LustreSyntaxChecksError (_, QuantifiedVariableInSetArgument _)) -> true
+    | _ -> false);
   mk_test "quantified lazy guard allows non-inlinable function call" (fun () ->
     match load_file "./lustreSyntaxChecks/lazy_quant_noninlinable_call.lus" with
     | Ok _ -> true

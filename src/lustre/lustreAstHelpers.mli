@@ -51,6 +51,11 @@ val expr_is_droppable : expr -> bool
 val expr_contains_call : expr -> bool
 (** Checks if the expression contains a call to a node *)
 
+val expr_builds_set : expr -> bool
+(** Checks if the expression contains an empty set, a set insertion, or a set
+    union, intersection or difference, other than in a set only tested for
+    membership or compared *)
+
 val expr_contains_id : ident -> expr -> bool
 (** Checks if the expression contains a particular identifier *)
 

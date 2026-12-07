@@ -800,6 +800,14 @@ let rec type_of_term' t = match T.destruct t with
             | [a; _; _] -> type_of_term' a
             | _ -> assert false)
 
+        | `SET_UNION
+        | `SET_INTER
+        | `SET_DIFF ->
+
+          (match l with
+            | [a; _] -> type_of_term' a
+            | _ -> assert false)
+
 
         (* Return type of second argument *)
         | `ITE -> 
@@ -1577,6 +1585,12 @@ let mk_store a i v =
 
 let mk_const_array t v = mk_app_of_symbol_node (`CONST_ARRAY t) [v]
 
+let mk_set_union a b = mk_app_of_symbol_node `SET_UNION [a; b]
+
+let mk_set_inter a b = mk_app_of_symbol_node `SET_INTER [a; b]
+
+let mk_set_diff a b = mk_app_of_symbol_node `SET_DIFF [a; b]
+
 (* Generate a new tag, in the range of the calling domain, so that the
    names of the named terms of two domains stay apart without either
    depending on the other. *)
@@ -2018,24 +2032,60 @@ let indexes_of_state_var sv term =
 (*   inds *)
 
 
+(* Whether a set operation or a constant array occurs in the term *)
+let has_set_term term =
+  eval_t ~fail_on_quantifiers:false
+    (fun t l -> match t with
+      | T.App (s, _) -> (
+        match Symbol.node_of_symbol s with
+        | `SET_UNION | `SET_INTER | `SET_DIFF | `CONST_ARRAY _ -> true
+        | _ -> List.exists Fun.id l )
+      | T.Var _ | T.Const _ -> false)
+    term
+
+(* If-then-else, as a connective when a branch is a Boolean constant *)
+let mk_ite_bool_const p l r =
+  if l == t_true then mk_or [p; r]
+  else if r == t_false then mk_and [p; l]
+  else if l == t_false then mk_and [mk_not p; r]
+  else if r == t_true then mk_or [mk_not p; l]
+  else mk_ite p l r
+
 let push_select term =
   let rec push_select' i t =
     match destruct t with
     | T.App (s, args) -> (
       match Symbol.node_of_symbol s, args with
       | `ITE, [p; l; r] -> (
-        mk_ite
+        mk_ite_bool_const
           p
           (push_select' i l)
           (push_select' i r)
       )
       (* Array axiom: select (store a k v) i = ite (i = k) v (select a i).
-         Left alone under the theory of arrays, which handles store natively *)
-      | `STORE, [a; k; v] when not (Flags.Arrays.smt ()) -> (
-        mk_ite
+         Left alone under the theory of arrays, which handles store natively,
+         unless it is built from a set (a set operation or the empty set) *)
+      | `STORE, [a; k; v] when not (Flags.Arrays.smt ()) || has_set_term t -> (
+        mk_ite_bool_const
           (mk_eq [i; k])
           v
           (push_select' i a)
+      )
+      | `CONST_ARRAY _, [v] -> v
+      (* Set operations are pointwise: on the selects of a multi-dimensional
+         array, on the elements of a one-dimensional one *)
+      | (`SET_UNION | `SET_INTER | `SET_DIFF as op), [a; b] -> (
+        let a', b' = push_select' i a, push_select' i b in
+        if Type.is_array (type_of_term a') then
+          match op with
+          | `SET_UNION -> mk_set_union a' b'
+          | `SET_INTER -> mk_set_inter a' b'
+          | `SET_DIFF -> mk_set_diff a' b'
+        else
+          match op with
+          | `SET_UNION -> mk_or [a'; b']
+          | `SET_INTER -> mk_and [a'; b']
+          | `SET_DIFF -> mk_and [a'; mk_not b']
       )
       | _ -> (mk_select t i)
     )

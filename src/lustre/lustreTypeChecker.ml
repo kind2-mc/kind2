@@ -2018,8 +2018,12 @@ and infer_type_binary_op: tc_context -> NI.t option -> Lib.position
           (type_error pos (UnificationFailed (ty1, ty2))))
       | Ok _, Ok _ -> (type_error pos (ExpectedIntegerTypes (ty1, ty2)))
       | Error id, _ | _, Error id -> (type_error pos (UnboundIdentifier id)))
+  (* Normalization turns Plus, Times and Minus on sets into Union,
+     Intersection and Difference, which a normalized expression keeps *)
   | LA.Times
-  | LA.Plus -> 
+  | LA.Plus
+  | LA.Union
+  | LA.Intersection -> 
     let* b1 = are_args_num ctx pos ty1 ty2 in 
     let* ty1' = expand_type_syn_reftype_history ctx ty1 in 
     let* ty2' = expand_type_syn_reftype_history ctx ty2 in 
@@ -2030,7 +2034,8 @@ and infer_type_binary_op: tc_context -> NI.t option -> Lib.position
     if b1 || b2 
     then R.ok (ty2, e1, e2, warnings1 @ warnings2)
     else type_error pos (ExpectedNumberOrSetTypes (ty1, ty2)) 
-  | LA.Minus ->
+  | LA.Minus
+  | LA.Difference ->
     let* ty1' = expand_type_syn_reftype_history ctx ty1 in
     let* ty2' = expand_type_syn_reftype_history ctx ty2 in
     (match ty1', ty2' with
@@ -2086,9 +2091,6 @@ and infer_type_binary_op: tc_context -> NI.t option -> Lib.position
           | Error id, _ | _, Error id -> (type_error pos (UnboundIdentifier id)))
       | Ok _, Ok _ -> (type_error pos (ExpectedBitShiftMachineIntegerType ty1))
       | Error id, _ | _, Error id -> (type_error pos (UnboundIdentifier id)))
-  | LA.Union -> assert false (* Parsed as Plus and changed to Union during normalization *)
-  | LA.Intersection -> assert false (* Parsed as Times and changed to Intersection during normalization *)
-  | LA.Difference -> assert false (* Parsed as Minus and changed to Difference during normalization *)
 (** infers the type of binary operators  *)
 
 and infer_type_conv_op: tc_context -> NI.t option -> Lib.position

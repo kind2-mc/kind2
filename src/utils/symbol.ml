@@ -115,6 +115,12 @@ type interpreted_symbol =
 
   | `CONST_ARRAY of Type.t (** Constant array (unary) *)
 
+  (* Pointwise union, intersection and difference of Boolean arrays (binary).
+     Internal only: eliminated by Term.push_select before reaching a solver *)
+  | `SET_UNION
+  | `SET_INTER
+  | `SET_DIFF
+
   | `IsConstructor of string            (* ADT tester: printed as (_ is CtorName), unary *)
   | `Selector of string * Type.t        (* ADT field selector: name and result type, unary *)
   ]
@@ -225,6 +231,9 @@ module Symbol_node = struct
       Type.equal_types a1 a2
 
     | `STORE, `STORE -> true
+    | `SET_UNION, `SET_UNION -> true
+    | `SET_INTER, `SET_INTER -> true
+    | `SET_DIFF, `SET_DIFF -> true
 
     | `CONST_ARRAY a1, `CONST_ARRAY a2 ->
       Type.equal_types a1 a2
@@ -290,6 +299,9 @@ module Symbol_node = struct
     | `SELECT _, _
     | `STORE, _ 
     | `CONST_ARRAY _, _
+    | `SET_UNION, _
+    | `SET_INTER, _
+    | `SET_DIFF, _
     | `BVEXTRACT _, _
     | `BVCONCAT, _
     | `BVSIGNEXT _, _
@@ -504,6 +516,9 @@ let rec pp_print_symbol_node ppf = function
 
   | `SELECT _ -> Format.pp_print_string ppf "select"
   | `STORE -> Format.pp_print_string ppf "store"
+  | `SET_UNION -> Format.pp_print_string ppf "set_union"
+  | `SET_INTER -> Format.pp_print_string ppf "set_inter"
+  | `SET_DIFF -> Format.pp_print_string ppf "set_diff"
   | `CONST_ARRAY a ->
       Format.fprintf
       ppf

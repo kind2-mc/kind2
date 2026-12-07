@@ -1,0 +1,5 @@
+node N(x: int) returns (S: set<int>);
+let
+  S = {x} -> pre S + {x};
+  check forall (m: int) m in (S - {x}) => m <> x + 1;
+tel

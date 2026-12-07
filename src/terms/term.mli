@@ -309,6 +309,14 @@ val mk_store : t -> t -> t -> t
 
 val mk_const_array : Type.t -> t -> t
 
+(** Pointwise union, intersection and difference of two Boolean arrays of the
+    same type (possibly multi-dimensional). These terms have no SMT-LIB
+    counterpart: a select of one is rewritten by {!push_select}, and none may
+    reach a solver. *)
+val mk_set_union : t -> t -> t
+val mk_set_inter : t -> t -> t
+val mk_set_diff : t -> t -> t
+
 (** Uniquely name a term with an integer and return a named term and
     its name *)
 val mk_named : t -> int * t
@@ -735,8 +743,10 @@ val reinterpret_select : t -> t
 val indexes_of_state_var : StateVar.t -> t -> t list list
 
 (** Return a term where the top-level select of the given term has been pushed
-    until reaching a subterm that is not an ITE. If the top-level symbol is not
-    a select, then the given term is returned unaltered *)
+    through ITEs, stores (under the theory of arrays, only a store containing a
+    set operation or a constant array), constant arrays and set operations. If the
+    top-level symbol is not a select, then the given term is returned
+    unaltered *)
 val push_select : t -> t
 
 (** {1 Statistics} *)

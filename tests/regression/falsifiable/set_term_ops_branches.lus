@@ -1,0 +1,9 @@
+type E = enum { Ins, Rem, Keep };
+
+node N(x, y: int; e: E) returns (S: set<int>);
+let
+  S = {0} -> (if e = Ins then pre S + {x}
+              else if e = Rem then pre S - {y}
+              else pre S * {x});
+  check 0 in S;
+tel

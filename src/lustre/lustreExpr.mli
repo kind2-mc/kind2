@@ -495,6 +495,12 @@ val indexes_and_var_of_array_select : t -> Var.t * expr list
 (** Store in an array *)
 val mk_store : t -> t -> t -> t
 
+(** Pointwise union, intersection and difference of two sets, that is, of two
+    Boolean arrays of the same type *)
+val mk_set_union : t -> t -> t
+val mk_set_inter : t -> t -> t
+val mk_set_diff : t -> t -> t
+
 (** Returns true if this is a store in an array *)
 val is_store : t -> bool
 

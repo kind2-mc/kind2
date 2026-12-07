@@ -1,0 +1,8 @@
+type R = struct { s: set<int>; n: int };
+
+node N(x: int; c: bool) returns (r: R);
+let
+  r = R { s = {x}; n = 0 } -> (if c then (pre r)[s := (pre r).s + {x}] else pre r);
+  check c => x in r.s;
+  check true -> (forall (m: int) m in (pre r).s => m in r.s);
+tel

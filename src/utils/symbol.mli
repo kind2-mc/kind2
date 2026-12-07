@@ -192,6 +192,10 @@ type interpreted_symbol =
 
   | `CONST_ARRAY of Type.t (** Constant array (unary) *)
 
+  | `SET_UNION   (** Pointwise union of Boolean arrays (binary), internal only *)
+  | `SET_INTER   (** Pointwise intersection of Boolean arrays (binary), internal only *)
+  | `SET_DIFF    (** Pointwise difference of Boolean arrays (binary), internal only *)
+
   | `IsConstructor of string          (** ADT tester: (_ is CtorName), unary *)
   | `Selector of string * Type.t      (** ADT field selector: name and result type, unary *)
   ]

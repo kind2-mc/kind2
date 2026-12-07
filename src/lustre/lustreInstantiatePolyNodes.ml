@@ -131,11 +131,11 @@ let instantiate_type_variables_ci
    type- or expression-bearing one written before this pass (by
    lustreRemoveMultAssign, lustreDesugarIfBlocks and lustreGenRefTypeImpNodes:
    locals, ib_oracles and equations, whose source may carry a when-block guard),
-   plus node_args, free_constants, oracles, empty_sets and empty_maps, as in
+   plus node_args, free_constants, oracles and empty_maps, as in
    [rewrite_gids] below. The others
    (contract_calls, calls, qcalls, refinement_type_constraints,
-   selector_obligations, map_element_updates, map_subtractions, set_insertions,
-   set_binops, expr_source_map, prop_source_map, type_ascription_exprs) are only
+   selector_obligations, map_element_updates, map_subtractions,
+   expr_source_map, prop_source_map, type_ascription_exprs) are only
    written by lustreAstNormalizer, after this pass; a pass moved ahead of it
    that writes one of them would have to be added here. *)
 let instantiate_type_variables_gids ctx node_id ty_args (gids : GI.t) =
@@ -152,7 +152,6 @@ let instantiate_type_variables_gids ctx node_id ty_args (gids : GI.t) =
     GI.free_constants = List.map (fun (id, ty) -> (id, it dp ty)) gids.GI.free_constants;
     GI.oracles = List.map (fun (id, ty, e) -> (id, it dp ty, ie e)) gids.GI.oracles;
     GI.ib_oracles = List.map (fun (id, ty) -> (id, it dp ty)) gids.GI.ib_oracles;
-    GI.empty_sets = List.map (fun (id, ty) -> (id, it dp ty)) gids.GI.empty_sets;
     GI.empty_maps = List.map (fun (id, kt, vt) -> (id, it dp kt, it dp vt)) gids.GI.empty_maps;
     GI.equations =
       List.map (fun (q_vars, sc, lhs, expr, source) ->
@@ -1322,7 +1321,6 @@ let rewrite_gids ctx record gids =
       GI.free_constants = List.map (fun (id, ty) -> (id, rt ty)) gids.GI.free_constants;
       GI.oracles = List.map (fun (id, ty, e) -> (id, rt ty, re e)) gids.GI.oracles;
       GI.ib_oracles = List.map (fun (id, ty) -> (id, rt ty)) gids.GI.ib_oracles;
-      GI.empty_sets = List.map (fun (id, ty) -> (id, rt ty)) gids.GI.empty_sets;
       GI.empty_maps = List.map (fun (id, kt, vt) -> (id, rt kt, rt vt)) gids.GI.empty_maps;
       GI.equations =
         List.map (fun (tis, scope, lhs, e, src) ->

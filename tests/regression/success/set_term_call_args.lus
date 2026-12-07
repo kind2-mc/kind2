@@ -1,0 +1,24 @@
+node M(S: set<int>; x: int) returns (b: bool);
+let
+  b = x in S;
+tel
+
+function F(S: set<int>; x: int) returns (b: bool);
+let
+  b = x in S;
+tel
+
+node Ins(S: set<int>; x: int) returns (T: set<int>);
+let
+  T = S + {x};
+tel
+
+node N(x, y: int) returns (U: set<int>);
+let
+  U = Ins({}@<int> + {y}, x);
+  check M(U + {y}, y);
+  check F(U - {x}, y) or x = y;
+  check not F({}@<int>, x);
+  check x in U and y in U;
+  check forall (m: int) m in U => m = x or m = y;
+tel

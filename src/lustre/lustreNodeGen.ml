@@ -219,6 +219,13 @@ let array_select_of_bounds_term bounds e =
   in e
 *)
 
+(* The empty set of compiled type [ty]: a set is a Boolean array over (each
+   component of) its element type *)
+let rec empty_set_of_type ty =
+  if Type.is_array ty then
+    E.mk_const_array ty (empty_set_of_type (Type.elem_type_of_array ty))
+  else E.t_false
+
 let array_select_of_indexes_expr indexes e =
   List.fold_left (fun e i -> 
     E.mk_select_and_push e (E.mk_array_index_var i Type.t_int)
@@ -1738,6 +1745,21 @@ and compile_ast_expr_in
       in let result = X.fold over_indices cexpr X.empty in
       result
 
+  (* The set [expr] with the element [k], as its union with the singleton of
+     [k], which reads none of [expr]: one array dimension per component of the
+     element. *)
+  and compile_set_insertion bounds expr k =
+    let ks = compile_ast_expr cstate ctx bounds map k |> X.values in
+    let rec singleton ty = function
+      | [] -> E.t_true
+      | k :: ks ->
+        E.mk_store (empty_set_of_type ty) k
+          (singleton (Type.elem_type_of_array ty) ks)
+    in
+    X.map
+      (fun a -> E.mk_set_union a (singleton (E.type_of_lustre_expr a) ks))
+      (compile_ast_expr cstate ctx bounds map expr)
+
   and compile_map_index bounds expr k =
     let compiled_k = compile_ast_expr cstate ctx bounds map k in
     let index_exprs = X.values compiled_k in
@@ -1872,10 +1894,13 @@ and compile_ast_expr_in
     compile_binary bounds E.mk_minus expr1 expr2
   | A.BinaryOp (_, A.Plus, expr1, expr2) ->
     compile_binary bounds E.mk_plus expr1 expr2
-  | A.BinaryOp (_, A.Union, _, _) 
-  | A.BinaryOp (_, A.Intersection, _, _)
-  | A.BinaryOp (_, A.Difference, _, _) ->
-    assert false (* abstracted during normalization *)
+  | A.BinaryOp (_, A.Union, expr1, expr2) ->
+    compile_binary bounds E.mk_set_union expr1 expr2
+  | A.BinaryOp (_, A.Intersection, expr1, expr2) ->
+    compile_binary bounds E.mk_set_inter expr1 expr2
+  (* Map subtraction is abstracted during normalization *)
+  | A.BinaryOp (_, A.Difference, expr1, expr2) ->
+    compile_binary bounds E.mk_set_diff expr1 expr2
   | A.BinaryOp (_, A.Div, expr1, expr2) ->
     compile_binary bounds E.mk_div expr1 expr2 
   | A.BinaryOp (_, A.Times, expr1, expr2) ->
@@ -1994,7 +2019,10 @@ and compile_ast_expr_in
     compile_group_expr bounds (fun j i -> X.TupleIndex (i, None) :: j) expr_list
   | A.RecordExpr (_, _, _, expr_list) ->
     compile_record_expr bounds expr_list
-  | A.StructUpdate (_, _, _, None)  (* SetIndex case *)
+  | A.StructUpdate (_, expr, [A.SetIndex (_, k)], None) ->
+    compile_set_insertion bounds expr k
+  | A.StructUpdate (_, _, _, None) ->
+    assert false (* only a set insertion has no value, guaranteed by the type checker *)
   | A.StructUpdate (_, _, [A.MapIndex _], _) -> 
     assert false (* handled during normalization *)
   | A.StructUpdate (_, expr1, index, Some expr2) ->
@@ -2024,7 +2052,9 @@ and compile_ast_expr_in
   (* ****************************************************************** *)
   (* Abstracted away in normalization; handled in generated identifiers *)
   | A.EmptyMap _ -> assert false
-  | A.EmptySet _ -> assert false
+  | A.EmptySet (pos, Some ty) ->
+    X.map empty_set_of_type (compile_ast_type cstate ctx map (A.Set (pos, ty)))
+  | A.EmptySet (_, None) -> assert false (* typed during normalization *)
   | A.AbstractSymConst (_, ty) ->
     (* Could be any type after monomorphization. *)
     let ty = compile_ast_type cstate ctx map ty in
@@ -3426,93 +3456,6 @@ and compile_node_decl scc_map gids_map rec_decreases_map is_function is_rec is_l
     List.fold_left over_map_subtractions [] gids.GI.map_subtractions
   in
   let gequations = gequations @ map_subtraction_eqs in
-  (* ****************************************************************** *)
-  (* Sets                                                               *)
-  (* ****************************************************************** *)
-  let empty_set_eqs = 
-    let over_empty_sets acc (id, _) =
-      let eq_lhs, _ = compile_struct_item (A.SingleIdent (Lib.dummy_pos, id)) in 
-      let eq_lhs = flatten_list_indexes eq_lhs in
-      (* Set boolean flag to false *)
-      let eq_rhs = X.fold (fun k _ acc -> 
-        X.add k E.t_false acc
-      ) eq_lhs X.empty in
-      (*Format.fprintf Format.std_formatter "lhs: %a@.rhs: %a@.@.\n"
-        (X.pp_print_index_trie true StateVar.pp_print_state_var) eq_lhs
-        (X.pp_print_index_trie true (E.pp_print_lustre_expr true)) eq_rhs;*)
-      let empty_set_eqs = expand_tuple Lib.dummy_pos eq_lhs eq_rhs in
-      empty_set_eqs @ acc
-    in 
-    List.fold_left over_empty_sets [] gids.GI.empty_sets 
-  in 
-  let gequations = gequations @ empty_set_eqs in
-  let set_insertions_eqs = 
-    let over_set_insertions acc (id, nexpr1, nexpr2, fresh_idx_name, _) =
-      (* Desugar to lhs[i] = if i = nexpr2 then true else i in nexpr1 *)
-      let fresh_idx = A.Ident (dummy_pos, fresh_idx_name) in 
-      let eq_lhs = compile_map_or_set_def id fresh_idx_name false in 
-      let lhs_bounds = gen_lhs_bounds (AH.pos_of_expr nexpr1) true eq_lhs 1 in
-      let nexpr2 = compile_ast_expr cstate ctx lhs_bounds map nexpr2 in
-      let fresh_idx_e = compile_ast_expr cstate ctx lhs_bounds map fresh_idx in
-      (* Flatten nexpr2 to make the indices align (the compilation of map types in
-         compile_ast_type flattens indices, so we need to do a corresponding flattening
-         of nexpr2 to compile the equality between nexpr2 and fresh_idx_e). *)
-      let nexpr2 =
-        List.fold_left (fun (acc, acc_i) e ->
-          X.add [X.TupleIndex (acc_i, None)] e acc, acc_i + 1
-        ) (X.empty, 0) (X.values nexpr2) |> fst
-      in
-      let expr = compile_binary' E.mk_eq nexpr2 fresh_idx_e in
-      let cond_expr = 
-        X.singleton X.empty_index (List.fold_left E.mk_and E.t_true (X.values expr)) 
-      in
-      let then_expr = A.Const (dummy_pos, True) in 
-      let else_expr = A.BinaryOp (dummy_pos, In Set, fresh_idx, nexpr1) in 
-      let then_expr = compile_ast_expr cstate ctx lhs_bounds map then_expr in 
-      let else_expr = compile_ast_expr cstate ctx lhs_bounds map else_expr in 
-      let cond_expr = match X.bindings cond_expr with
-      | [_, expr] -> expr
-      | _ -> assert false
-      in
-      let mk e1 e2 =
-        let e1', e2' = coalesce_array2 e1 e2 in
-        E.mk_ite cond_expr e1' e2'
-      in
-      let eq_rhs = compile_binary' mk then_expr else_expr in 
-      (* Format.fprintf Format.std_formatter "lhs: %a@.rhs: %a@.@.\n"
-        (X.pp_print_index_trie true StateVar.pp_print_state_var) eq_lhs
-        (X.pp_print_index_trie true (E.pp_print_lustre_expr true)) eq_rhs; *)
-      let set_insertions_eqs = expand_tuple Lib.dummy_pos eq_lhs eq_rhs in
-      set_insertions_eqs @ acc
-    in 
-    List.fold_left over_set_insertions [] gids.GI.set_insertions
-  in
-  let gequations = gequations @ set_insertions_eqs in
-  let set_binop_eqs = 
-    let over_set_binops acc (id, nexpr1, nexpr2, fresh_idx_name, op, _) =
-      (* Desugar to lhs[i] = i in nexpr1 <op> i in nexpr2 *)
-      let fresh_idx = A.Ident (dummy_pos, fresh_idx_name) in 
-      let eq_lhs = compile_map_or_set_def id fresh_idx_name false in 
-      let lhs_bounds = gen_lhs_bounds (AH.pos_of_expr nexpr1) true eq_lhs 1 in
-      let in_l = A.BinaryOp (dummy_pos, In Set, fresh_idx, nexpr1) in
-      let in_r = A.BinaryOp (dummy_pos, In Set, fresh_idx, nexpr2) in
-      let expr = 
-        match op with
-        | A.Union -> A.BinaryOp (dummy_pos, A.Or, in_l, in_r)
-        | A.Intersection -> A.BinaryOp (dummy_pos, And, in_l, in_r)
-        | A.Difference -> A.BinaryOp (dummy_pos, And, in_l, A.UnaryOp (dummy_pos, A.Not, in_r))
-        | _ -> assert false
-      in
-      let eq_rhs = compile_ast_expr cstate ctx lhs_bounds map expr in
-      (* Format.fprintf Format.std_formatter "lhs: %a@.rhs: %a@.@.\n"
-        (X.pp_print_index_trie true StateVar.pp_print_state_var) eq_lhs
-        (X.pp_print_index_trie true (E.pp_print_lustre_expr true)) eq_rhs; *)
-      let set_binop_eqs = expand_tuple Lib.dummy_pos eq_lhs eq_rhs in
-      set_binop_eqs @ acc
-    in 
-    List.fold_left over_set_binops [] gids.GI.set_binops
-  in
-  let gequations = gequations @ set_binop_eqs in
   (* ****************************************************************** *)
   (* Node Equations                                                     *)
   (* ****************************************************************** *)

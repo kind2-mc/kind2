@@ -1,0 +1,10 @@
+function rec F(S: set<int>; n: int) returns (b: bool)
+con decreases n; noc
+let
+  b = if n <= 0 then 0 in S else F(S, n - 1);
+tel
+
+node N(S: set<int>) returns ();
+let
+  check forall (i: int) F(S + {i}, 0);
+tel

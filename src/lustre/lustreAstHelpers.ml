@@ -268,6 +268,44 @@ let rec expr_contains_call = function
   | AbstractSymConst _ -> false
   | ADTTester (_, e, _) -> expr_contains_call e
 
+let rec expr_builds_set = function
+  | EmptySet _ | StructUpdate (_, _, [SetIndex _], None)
+  | BinaryOp (_, (Union | Intersection | Difference), _, _) -> true
+  | Ident _ | ModeRef _ | Const _ | Last _ | EmptyMap _ | AbstractSymConst _ ->
+    false
+  | FieldProject (_, e, _, _) | UnaryOp (_, _, e) | ConvOp (_, _, e)
+  | Quantifier (_, _, _, e) | Pre (_, e) | Extract (_, e, _, _)
+  | ADTTester (_, e, _) | TypeAscription (_, e, _) ->
+    expr_builds_set e
+  | ArrayComprehension (_, bs, e) ->
+    List.exists (fun (_, _, n) -> expr_builds_set n) bs
+    || expr_builds_set e
+  | StructUpdate (_, e1, idx, e2) ->
+    expr_builds_set e1
+    || Option.fold ~none:false ~some:expr_builds_set e2
+    || fold_label_or_index false (||) expr_builds_set idx
+  (* A set that is only tested for membership or compared is not a value *)
+  | BinaryOp (_, In _, e, _) -> expr_builds_set e
+  | CompOp _ -> false
+  | BinaryOp (_, _, e1, e2)
+  | ArrayConstr (_, e1, e2) | IndexAccess (_, e1, e2, _)
+  | Arrow (_, e1, e2) | Fby (_, e1, e2) ->
+    expr_builds_set e1 || expr_builds_set e2
+  | TernaryOp (_, _, e1, e2, e3) ->
+    List.exists expr_builds_set [e1; e2; e3]
+  | GroupExpr (_, _, es) | Call (_, _, _, es) | ADTTerm (_, _, _, es) ->
+    List.exists expr_builds_set es
+  | AnyOp (_, _, e) | ChooseOp (_, _, e) -> expr_builds_set e
+  | RestartEvery (_, _, es, e) ->
+    List.exists expr_builds_set (e :: es)
+  | Restart (_, e1, e2) ->
+    expr_builds_set e1 || expr_builds_set e2
+  | RecordExpr (_, _, _, fs) ->
+    List.exists (fun (_, e) -> expr_builds_set e) fs
+  | Match (_, e, arms, _) ->
+    expr_builds_set e
+    || List.exists (fun (_, e) -> expr_builds_set e) arms
+
 let rec expr_contains_id id = function
   | Ident (_, id2) | Last (_, id2) -> id = id2
   | EmptyMap (_, None) | EmptySet (_, None)

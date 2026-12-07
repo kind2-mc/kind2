@@ -902,6 +902,9 @@ let [@ocaml.warning "-27"] rec pp_print_symbol_node ?arity ppf = function
 
   | `STORE -> Format.pp_print_string ppf "store"
 
+  (* Eliminated by Term.push_select, never sent to a solver *)
+  | `SET_UNION | `SET_INTER | `SET_DIFF -> assert false
+
   | `CONST_ARRAY ty_array ->
     (* The sort as the solver knows it, as for a declaration: a range of
        integers is an integer *)

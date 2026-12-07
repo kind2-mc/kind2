@@ -1,0 +1,5 @@
+node N(x, y: int) returns (S: set<[int, int]>);
+let
+  S = {'(x, y)} -> pre S + {'(y, x)};
+  check true -> '(x, y) in S;
+tel

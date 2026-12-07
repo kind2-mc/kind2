@@ -33,6 +33,7 @@ type error_kind = Unknown of string
   | DanglingIdentifier of HString.t
   | QuantifiedVariableInPre of string * HString.t
   | QuantifiedVariableInNodeArgument of HString.t * HString.t
+  | QuantifiedVariableInSetArgument of HString.t * HString.t
   | QuantifiedPatternVariableInNodeArgument of HString.t * HString.t * HString.t
   | SymbolicArrayIndexInNodeArgument of HString.t * HString.t
   | SymbolicArrayIndexInRestart of HString.t

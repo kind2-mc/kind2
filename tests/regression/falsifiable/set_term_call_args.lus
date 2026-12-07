@@ -1,0 +1,9 @@
+function F(S: set<int>; x: int) returns (b: bool);
+let
+  b = x in S;
+tel
+
+node N(x, y: int) returns ();
+let
+  check F({}@<int> + {x} - {y}, x);
+tel

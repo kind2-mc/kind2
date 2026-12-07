@@ -88,6 +88,10 @@ type error = [
    callee (see [normalize_expr]) *)
 exception Quantified_call_not_callable of Lib.position * HString.t * NI.t
 
+(* A set expression built with a set operation from a quantified variable, in
+   an argument of a call compiled to the functional symbol of the callee *)
+exception Quantified_set_argument_not_supported of Lib.position * HString.t * NI.t
+
 (* A call in the measure of a decreases clause to a function that cannot be
    inlined (see [normalize_expr]) *)
 exception Call_in_measure_not_supported of Lib.position * NI.t
@@ -392,17 +396,7 @@ let pp_print_generated_identifiers ppf gids =
     A.pp_print_eq_lhs lhs
     A.pp_print_expr expr
   in
-  let pp_print_set_binops ppf (id, expr1, expr2, _, _, _) = Format.fprintf ppf "binop: (%a, %a, %a)"
-    HString.pp_print_hstring id
-    A.pp_print_expr expr1 
-    A.pp_print_expr expr2
-  in
-  let pp_print_set_insertions ppf (id, expr1, expr2, _, _) = Format.fprintf ppf "set_update: (%a, %a, %a)"
-    HString.pp_print_hstring id
-    A.pp_print_expr expr1 
-    A.pp_print_expr expr2
-  in
-  Format.fprintf ppf "%a\n%a\n%a\n%a\n%a\n%a\n%a\n%a\n%a\n%a\n%a\n%a\n%a\n%a\n"
+  Format.fprintf ppf "%a\n%a\n%a\n%a\n%a\n%a\n%a\n%a\n%a\n%a\n%a\n%a\n"
     (pp_print_list pp_print_oracle "\n") gids.oracles
     (pp_print_list pp_print_local "\n") gids.ib_oracles
     (pp_print_list pp_print_node_arg "\n") gids.node_args
@@ -415,8 +409,6 @@ let pp_print_generated_identifiers ppf gids =
     (pp_print_list pp_print_map_element_update "\n") gids.map_element_updates
     (pp_print_list pp_print_contract_call "\n") contract_calls_list
     (pp_print_list pp_print_equation "\n") gids.equations
-    (pp_print_list pp_print_set_binops "\n") gids.set_binops
-    (pp_print_list pp_print_set_insertions "\n") gids.set_insertions
 
 let compute_node_input_constant_mask decls =
   let over_decl map = function
@@ -1455,6 +1447,12 @@ let rec normalize adt_map ctx inlinable_funcs uf_callable_funcs (decls:LustreAst
       (`LustreSyntaxChecksError
          (pos,
           LustreSyntaxChecks.QuantifiedVariableInNodeArgument
+            (q, NI.get_user_name id)))
+  | exception Quantified_set_argument_not_supported (pos, q, id) ->
+    Error
+      (`LustreSyntaxChecksError
+         (pos,
+          LustreSyntaxChecks.QuantifiedVariableInSetArgument
             (q, NI.get_user_name id)))
   | exception Call_in_measure_not_supported (pos, id) ->
     (* A 'choose' or 'any' operator is a call to a node generated for it (see
@@ -3050,6 +3048,12 @@ and combine_args_with_const info args flags =
   |> snd |> List.rev
 
 and normalize_expr ?guard info (node_id : NI.t option) map =
+  let is_map_typed expr =
+    match infer_type info node_id expr
+          |> Chk.expand_type_syn_reftype_history info.context |> unwrap with
+    | A.Map _ -> true
+    | _ -> false
+  in
   let abstract_array_literal info expr nexpr =
     let ivars = info.inductive_variables in
     let pos = AH.pos_of_expr expr in
@@ -3309,6 +3313,28 @@ and normalize_expr ?guard info (node_id : NI.t option) map =
         (normalize_expr ?guard { info with value_context = [] } node_id map)
         args
       in
+      (* A set operation only exists under a membership test (see
+         [LustreNodeGen]), which the argument of a functional symbol is not:
+         an argument built with one is passed through a local *)
+      let nargs, gids4 =
+        List.map2 (fun arg narg ->
+          if not (AH.expr_builds_set narg) then narg, empty ()
+          else
+            let arg_vars = AH.vars_without_node_call_ids narg in
+            match
+              List.find_opt
+                (fun (_, q, _) -> A.SI.mem q arg_vars)
+                info.quantified_variables
+            with
+            | Some (_, q, _) ->
+              raise (Quantified_set_argument_not_supported (AH.pos_of_expr arg, q, id))
+            | None ->
+              abstract_relocated info (AH.pos_of_expr arg)
+                (infer_type info node_id arg) narg
+        ) args nargs
+        |> List.split
+      in
+      let gids2 = union_list (gids2 :: gids4) in
       let nexpr, gids3 = mk_fresh_qcall info id inst_name pos nargs in
       add_call_output_type info map node_id call nexpr;
       nexpr, union_list [gids0; gids1; gids2; gids3], warnings1 @ warnings2
@@ -3460,19 +3486,13 @@ and normalize_expr ?guard info (node_id : NI.t option) map =
     let expr = A.StructUpdate (p1, EmptySet (p2, Some ty), [A.SetIndex (p3, e)], None) in 
     normalize_expr ?guard info node_id map expr
   | EmptyMap (_, None) | EmptySet (_, None) -> assert false 
+  (* Set expressions are compiled to array terms, eliminated where a
+     membership test reads them; only their element types are normalized *)
   | EmptySet (pos, Some ty) -> 
-    i := !i + 1;
     (* Use base types *)
     let ty = Chk.expand_type_syn_reftype_history info.context ty |> Result.get_ok in
-    let ty, gids1, warnings = normalize_ty info None map ty in 
-    let prefix = HString.mk_hstring (string_of_int !i) in
-    let name = HString.concat2 prefix (HString.mk_hstring "_empty_set") in
-    let gids2 = { (empty ()) with 
-      empty_sets = [ name, ty ]; 
-      locals = StringMap.singleton name (A.Set (pos, ty));
-    } in
-    let nexpr = A.Ident (pos, name) in 
-    nexpr, union gids1 gids2, warnings 
+    let ty, gids, warnings = normalize_ty info None map ty in 
+    A.EmptySet (pos, Some ty), gids, warnings
   | EmptyMap (pos, Some (kt, vt)) -> 
     i := !i + 1;
     (* Use base types *)
@@ -3518,33 +3538,11 @@ and normalize_expr ?guard info (node_id : NI.t option) map =
     let nexpr = A.Ident (pos, name1) in 
     let gids = List.fold_left union (empty ()) [gids1; gids2; gids3; gids4] in 
     nexpr, gids, warnings1 @ warnings2 @ warnings3 
-    | StructUpdate (pos, expr1, [A.SetIndex (_, expr2)], None) as expr ->
-    (* Don't supply the guard when normalizing subexpressions, 
-       because we need to generate oracle variables in initial step 
-       if there are unguarded pres *)
-    let nexpr1, gids1, _ = normalize_expr info node_id map expr1 in 
-    let nexpr2, gids2, _ = normalize_expr info node_id map expr2 in 
-    (* Hacky: to generate correct user-facing warnings, we call normalize_expr 
-       while supplying the guard, but ignore all other outputs *)
-    let _, _, warnings1 = normalize_expr ?guard info node_id map expr1 in 
-    let _, _, warnings2 = normalize_expr ?guard info node_id map expr2 in 
-    i := !i + 1; 
-    let prefix = HString.mk_hstring (string_of_int !i) in 
-    let name1 = HString.concat2 prefix (HString.mk_hstring "_set_update") in 
-    let name2 = HString.concat2 prefix (HString.mk_hstring "_idx") in 
-    let ty = match infer_type info node_id expr with
-    | A.Set (_, ty) -> ty
-    | _ -> assert false
-    in
-    (* Use base types *)
-    let ty = Chk.expand_type_syn_reftype_history info.context ty |> Result.get_ok in
-    let gids3 = { (empty ()) with   
-      set_insertions = [ name1, nexpr1, nexpr2, name2, ty ]; 
-      locals = StringMap.add name2 ty (StringMap.singleton name1 (A.Set (pos, ty)));
-    } in 
-    let nexpr = A.Ident (pos, name1) in 
-    let gids = List.fold_left union (empty ()) [gids1; gids2; gids3] in 
-    nexpr, gids, warnings1 @ warnings2 
+  | StructUpdate (pos, expr1, [A.SetIndex (p, expr2)], None) ->
+    let nexpr1, gids1, warnings1 = normalize_expr ?guard info node_id map expr1 in
+    let nexpr2, gids2, warnings2 = normalize_expr ?guard info node_id map expr2 in
+    A.StructUpdate (pos, nexpr1, [A.SetIndex (p, nexpr2)], None),
+    union gids1 gids2, warnings1 @ warnings2
 
   | FieldProject (pos, expr, fld, pk) ->
     let selector_info = match pk with
@@ -3659,7 +3657,7 @@ and normalize_expr ?guard info (node_id : NI.t option) map =
       let nexpr2, gids2, warnings2 = normalize_expr ?guard info node_id map expr2 in
       BinaryOp (pos, op, nexpr1, nexpr2), union gids1 gids2, warnings1 @ warnings2
     )
-  | BinaryOp (pos, ((Union | Intersection | Difference) as op), expr1, expr2) ->
+  | BinaryOp (pos, Difference, expr1, expr2) when is_map_typed expr1 ->
     (* Don't supply the guard when normalizing subexpressions, 
        because we need to generate oracle variables in initial step 
        if there are unguarded pres *)
@@ -3672,35 +3670,23 @@ and normalize_expr ?guard info (node_id : NI.t option) map =
     i := !i + 1; 
     let prefix = HString.mk_hstring (string_of_int !i) in 
     let name2 = HString.concat2 prefix (HString.mk_hstring "_idx") in 
-    let ty1 =
-      let ty = infer_type info node_id expr1 in
-      match Chk.expand_type_syn_reftype_history info.context ty with
-      | Ok ty -> ty
+    let kt, vt =
+      match infer_type info node_id expr1
+            |> Chk.expand_type_syn_reftype_history info.context |> unwrap with
+      | A.Map (_, kt, vt) -> kt, vt
       | _ -> assert false
     in
-    (match op, ty1 with
-    | A.Difference, A.Map (_, kt, vt) ->
-      (* Map subtraction: remove from the map all keys contained in the set *)
-      let name1 = HString.concat2 prefix (HString.mk_hstring "_map_subtraction") in
-      let kt = Chk.expand_type_syn_reftype_history info.context kt |> Result.get_ok in
-      let vt = Chk.expand_type_syn_reftype_history info.context vt |> Result.get_ok in
-      let gids3 = { (empty ()) with
-        map_subtractions = [ name1, nexpr1, nexpr2, name2, kt, vt ];
-        locals = StringMap.add name2 kt (StringMap.singleton name1 (A.Map (pos, kt, vt)));
-      } in
-      let nexpr = A.Ident (pos, name1) in
-      let gids = List.fold_left union (empty ()) [gids1; gids2; gids3] in
-      nexpr, gids, warnings1 @ warnings2
-    | _ ->
-      let name1 = HString.concat2 prefix (HString.mk_hstring "_set_binop") in
-      let ty = match ty1 with Set (_, ty) -> ty | _ -> assert false in
-      let gids3 = { (empty ()) with
-        set_binops = [ name1, nexpr1, nexpr2, name2, op, ty ];
-        locals = StringMap.add name2 ty (StringMap.singleton name1 (A.Set (pos, ty)));
-      } in
-      let nexpr = A.Ident (pos, name1) in
-      let gids = List.fold_left union (empty ()) [gids1; gids2; gids3] in
-      nexpr, gids, warnings1 @ warnings2)
+    (* Map subtraction: remove from the map all keys contained in the set *)
+    let name1 = HString.concat2 prefix (HString.mk_hstring "_map_subtraction") in
+    let kt = Chk.expand_type_syn_reftype_history info.context kt |> Result.get_ok in
+    let vt = Chk.expand_type_syn_reftype_history info.context vt |> Result.get_ok in
+    let gids3 = { (empty ()) with
+      map_subtractions = [ name1, nexpr1, nexpr2, name2, kt, vt ];
+      locals = StringMap.add name2 kt (StringMap.singleton name1 (A.Map (pos, kt, vt)));
+    } in
+    let nexpr = A.Ident (pos, name1) in
+    let gids = List.fold_left union (empty ()) [gids1; gids2; gids3] in
+    nexpr, gids, warnings1 @ warnings2
   (* The value of an operand of an eager Boolean connective only matters when
      the other operand does not decide the result, and the value of a branch
      of an eager conditional only when the branch is selected *)

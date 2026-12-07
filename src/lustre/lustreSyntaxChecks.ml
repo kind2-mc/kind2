@@ -53,6 +53,7 @@ type error_kind = Unknown of string
   | DanglingIdentifier of HString.t
   | QuantifiedVariableInPre of string * HString.t
   | QuantifiedVariableInNodeArgument of HString.t * HString.t
+  | QuantifiedVariableInSetArgument of HString.t * HString.t
   | QuantifiedPatternVariableInNodeArgument of HString.t * HString.t * HString.t
   | SymbolicArrayIndexInNodeArgument of HString.t * HString.t
   | SymbolicArrayIndexInRestart of HString.t
@@ -137,6 +138,9 @@ let error_message kind = match kind with
     ^ HString.string_of_hstring var ^ "' is not allowed in an argument to " ^ op ^ " operator"
   | QuantifiedVariableInNodeArgument (var, node) -> "Quantified variable or refinement type bound variable '"
     ^ HString.string_of_hstring var ^ "' is not allowed in an argument of a call to node or non-inlinable function '"
+    ^ HString.string_of_hstring node ^ "'"
+  | QuantifiedVariableInSetArgument (var, node) -> "A set expression that is built with a set operation and depends on quantified variable '"
+    ^ HString.string_of_hstring var ^ "' is not supported as an argument of a call to recursive function '"
     ^ HString.string_of_hstring node ^ "'"
   | SymbolicArrayIndexInNodeArgument (idx, node) -> "Symbolic array index '"
     ^ HString.string_of_hstring idx ^ "' is not allowed in an argument of a call to node or non-inlinable function '"
