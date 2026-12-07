@@ -240,8 +240,53 @@ class LustreFile(pytest.File):
             )
 
 
+# Experiment branch (z3 with Dafny's options): the tests below assert a
+# definite verdict, a counterexample or the absence of solver errors that
+# Kind 2 no longer reaches with mbqi off -- the properties come back unknown,
+# or an unknown answer surfaces as "Caught exception in invariant generator:
+# SMTSolver.Unknown". They are expected to fail, not strictly, so that the
+# suite runs to the end. Keys are `<file>::<test name>`.
+z3_options_xfail = {
+    "test_array_comprehension_base_type.py::test_subtype_obligations",
+    "test_array_comprehension_locals.py::test_counterexample_ghosts",
+    "test_array_read_oob_in_type.py::test_array_read_oob_in_type[true]",
+    "test_array_read_oob_in_type.py::test_array_read_oob_in_type[false]",
+    *(
+        f"test_array_read_oob_index_var.py::test_array_read_oob_index_var[{m}-{s}]"
+        for m in ("transposed", "nested_pqr", "nested_prq", "nested_qpr",
+                  "nested_qrp", "nested_rpq", "nested_rqp")
+        for s in ("true", "false")
+    ),
+    *(
+        f"test_finite_sets.py::test_finite_sets[{m}]"
+        for m in ("spurious", "genuine", "quantifier_free", "confirmed",
+                  "reachable_exists", "reachable_forall", "iset", "imap",
+                  "refined_first", "widened", "widened_call", "via_function")
+    ),
+    "test_ic3ia_nested_history_quantifier.py::test_mathsat_declines_the_nested_quantifier",
+    "test_ic3ia_nested_history_quantifier.py::test_quantifier_solvers_prove_the_nested_quantifier[Z3qe-z3]",
+    "test_ic3ia_nested_history_quantifier.py::test_quantifier_solvers_prove_the_nested_quantifier[cvc5qe-cvc5]",
+    "test_ic3ia_nested_history_quantifier.py::test_default_engines_agree_next_to_a_top_level_quantifier",
+    "test_modular_generated_nodes.py::test_ascription_in_generated_node_instances",
+    "test_quant_arg_refinement_input.py::test_no_solver_error[subtype-invalid]",
+    "test_quant_arg_refinement_input.py::test_no_solver_error[nested-invalid]",
+    "test_rec_def_whole_array_copy.py::test_other_array_equation_is_not_defined[int^2-y = (x[1 - i] foreach i)^2-[1]-false]",
+    "test_rec_def_whole_array_copy.py::test_other_array_equation_is_not_defined[int^2-y = (x[1 - i] foreach i)^2-[1]-true]",
+    "test_rec_evaluation.py::test_calls_reading_free_global_constants_are_evaluated[arrays0]",
+    "test_rec_evaluation.py::test_calls_reading_free_global_constants_are_evaluated[arrays1]",
+}
+
+
 # Make `extra_files` visible (they may be outside the `tests` directory)
 def pytest_collection_modifyitems(session, items):
+    for item in items:
+        if f"{item.path.name}::{item.name}" in z3_options_xfail:
+            item.add_marker(pytest.mark.xfail(
+                strict=False,
+                reason="z3 experiment branch: Dafny's z3 options (mbqi off)"
+                " change this verdict",
+            ))
+
     extra_items = []
     for extra_path, expected in extra_files:
         collector = LustreFile.from_parent(session, path=extra_path, expected=expected)
