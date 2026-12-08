@@ -185,14 +185,16 @@ let handle_events input_sys aparam trans_sys =
         | None -> None
         | Some cex ->
         match RecUnrolling.suspect trans_sys p cex with
-        | [] ->
-          (* Reported: whether refining the recursive functions whose
-             contracts abstract them may rule the counterexample out *)
+        | `Genuine cex ->
+          (* Reported, with the values of the functions for the calls past
+             the unrollings it executes: whether refining the recursive
+             functions whose contracts abstract them may rule the
+             counterexample out *)
           RecUnrolling.check_abstractions
             ~sliced:(sliced_to_property input_sys aparam trans_sys p)
             trans_sys p cex ;
           Some (m, KEvent.PropStatus (p, Property.PropFalse cex))
-        | reached ->
+        | `Reached reached ->
           ( match RecUnrolling.request aparam p reached with
             | `At_limit (too_many, at_limit) ->
               if too_many <> [] then

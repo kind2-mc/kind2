@@ -70,9 +70,21 @@ val requested : unit -> Scope.t list
     definition, a call that cannot be evaluated or a query that cannot be
     decided in time, or a round whose undecided checks, or whose decided
     ones, have taken their budget, leave the counterexample suspect. The supervisor is meant to
-    call this. *)
+    call this.
+
+    The outcome is [`Reached functions] for a suspect counterexample, and
+    [`Genuine cex] otherwise. A counterexample that reaches no cutoff is
+    given back as it is. One that reaches cutoffs and is shown genuine is
+    replaced by the model of the last query, if the solver gives it: an
+    execution with the same inputs where the calls past the unrollings that
+    it executes have the values of the functions, where the counterexample
+    gives them whatever values falsified the property. It is not replaced
+    when the system leaves out the finiteness constraints of some
+    containers, as the model may have infinite ones. *)
 val suspect :
-  TransSys.t -> string -> (StateVar.t * Model.value list) list -> Scope.t list
+  TransSys.t -> string -> (StateVar.t * Model.value list) list ->
+  [ `Reached of Scope.t list
+  | `Genuine of (StateVar.t * Model.value list) list ]
 
 (** The formulas that fix the term of a variable to its value in a
     counterexample: an array of known size to the values of its elements;
