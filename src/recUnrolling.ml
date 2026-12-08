@@ -668,7 +668,13 @@ let outcome ?(abstracted = false) ?(with_path = true) sys prop cex =
   in
   (* The whole path of the model, the containers included, as the engines
      read it, or [None] if the solver does not give it: the
-     counterexample is genuine all the same *)
+     counterexample is genuine all the same, and the one of the engine is
+     reported. Reading the values of every state variable at every step is
+     a query of its own, on which the solver may fail, die or reach its
+     timeout: the solver is then [lost], and not used again. Any other
+     exception, the wall clock timeout first of all, is not about the
+     query and goes on unwinding, as in [loop]. *)
+  let lost = ref false in
   let path_of_model solver =
     try
       let model =
@@ -682,7 +688,18 @@ let outcome ?(abstracted = false) ?(with_path = true) sys prop cex =
         (Model.path_from_model (TransSys.state_vars sys) model k
          |> Model.path_to_list)
     with
-    | SMTSolver.Unknown | Failure _ | Invalid_argument _ | Not_found ->
+    | SMTSolver.Timeout ->
+      (* The solver was killed on its timeout, the instance is gone *)
+      round_solver := None ;
+      lost := true ;
+      None
+    | SMTSolver.Unknown | SMTSolver.Killed | SMTSolver.Died _
+    | SMTSolver.Exiting | Failure _ | Invalid_argument _ | Not_found
+    | Unix.Unix_error _ | End_of_file | Sys_error _ as e ->
+      KEvent.log L_debug
+        "Reading the counterexample to %s from the model failed: %s" prop
+        (Printexc.to_string e) ;
+      lost := true ;
       None
   in
   let rec loop n =
@@ -725,7 +742,7 @@ let outcome ?(abstracted = false) ?(with_path = true) sys prop cex =
           observed
       with SMTSolver.Unknown -> `Unknown
     in
-    if kept then SMTSolver.pop solver else drop_round_solver () ;
+    if kept && not !lost then SMTSolver.pop solver else drop_round_solver () ;
     match outcome with
     | `Unknown -> `Undecided
     | `Unsat -> `Spurious
@@ -789,7 +806,12 @@ let suspect sys prop cex =
       then reached
       else if not (within_budgets ()) then reached
       else
-        match counted (fun () -> outcome sys prop cex) with
+        (* A system that leaves out the finiteness constraints of some
+           containers gives no path known to have them finite: the
+           counterexample, which the supervisor made finite (see
+           [InvarManager]), is reported as it is *)
+        let with_path = not (TransSys.omits_finiteness sys) in
+        match counted (fun () -> outcome ~with_path sys prop cex) with
         | `Genuine path -> `Genuine (Option.value path ~default:cex)
         | `Spurious | `Undecided -> reached
 

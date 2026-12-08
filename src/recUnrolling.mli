@@ -78,7 +78,9 @@ val requested : unit -> Scope.t list
     replaced by the model of the last query, if the solver gives it: an
     execution with the same inputs where the calls past the unrollings that
     it executes have the values of the functions, where the counterexample
-    gives them whatever values falsified the property. *)
+    gives them whatever values falsified the property. It is not replaced
+    when the system leaves out the finiteness constraints of some
+    containers, as the model may have infinite ones. *)
 val suspect :
   TransSys.t -> string -> (StateVar.t * Model.value list) list ->
   [ `Reached of Scope.t list
