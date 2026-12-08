@@ -1,0 +1,12 @@
+type Nat = subtype { n: int | n >= 0 };
+node Inner(const k: int; x: int) returns (y: bool);
+const C: Nat^3 = (k + i foreach i)^3;
+let
+  y = C[0] >= 0;
+  --%PROPERTY y;
+tel
+node N(x: int) returns (y: bool);
+let
+  y = Inner(5, x);
+  --%PROPERTY y;
+tel

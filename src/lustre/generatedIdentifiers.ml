@@ -299,6 +299,30 @@ let array_comprehension = "gcomp"
    does not match. *)
 let var_is_array_comprehension = is_generated_ast_name array_comprehension
 
+(* String constant used in lustreDesugarArrayComprehensions.ml as a segment of
+   the fresh locals that carry the refinement-type obligation of a node-local
+   constant defined by an array comprehension, whose declaration the inlining
+   of that constant removes: '4_gcompck_C' for the constant C. These locals are
+   read nowhere and invisible (Kind 2 generated). *)
+let comprehension_const_check = "gcompck"
+
+(* Checks if a variable name is the AST name of the local carrying the
+   obligation of a constant defined by a comprehension, '<n>_gcompck_<x>', as
+   opposed to a user name such as 'my_gcompck'. *)
+let var_is_comprehension_const_check var =
+  match String.split_on_char '_' (HString.string_of_hstring var) with
+  | n :: segment :: _ -> is_numeral n && segment = comprehension_const_check
+  | [] | [_] -> false
+
+(* The constant a local '<n>_gcompck_<x>' carries the obligation of, to report
+   that obligation over the name the user wrote rather than the generated one. *)
+let comprehension_const_check_source var =
+  match String.split_on_char '_' (HString.string_of_hstring var) with
+  | n :: segment :: (_ :: _ as source)
+    when is_numeral n && segment = comprehension_const_check ->
+    Some (HString.mk_hstring (String.concat "_" source))
+  | _ -> None
+
 (* Checks if a variable name is the AST name of a 'last'-operator local,
    '<n>_glast_<x>' or '<n>_glast_init_<x>' (see lustreDesugarLast.ml). The
    leading numeric segment keeps it apart from user names such as 'my_glast':

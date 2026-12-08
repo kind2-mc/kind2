@@ -196,6 +196,18 @@ val array_comprehension : string
     comprehension, ['<n>_gcomp'] *)
 val var_is_array_comprehension: HString.t -> bool
 
+(** Segment of the fresh locals that carry the refinement-type obligation of a
+    node-local constant defined by an array comprehension *)
+val comprehension_const_check : string
+
+(** Checks if a variable name is the AST name of the local carrying the
+    obligation of a constant defined by a comprehension, ['<n>_gcompck_<x>'] *)
+val var_is_comprehension_const_check : HString.t -> bool
+
+(** The constant a local ['<n>_gcompck_<x>'] carries the obligation of, for
+    reporting that obligation over the name the user wrote *)
+val comprehension_const_check_source : HString.t -> HString.t option
+
 (** Checks if a variable name is the AST name of a discarded call-statement
     result, ['<n>_discard'] *)
 val var_is_discarded_output: HString.t -> bool
