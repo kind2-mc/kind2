@@ -133,7 +133,7 @@ let counted f =
   let result = f () in
   let time = match result with
     | `Undecided -> round_time
-    | `Result _ -> decided_time
+    | `Genuine _ | `Spurious -> decided_time
   in
   time :=
     !time
@@ -495,10 +495,15 @@ let max_evaluation_rounds = 8
    whose outputs are constrained by the contracts only, besides the calls
    past the unrollings.
 
-   The outcome is [`Result true] for a genuine counterexample, [`Result
-   false] for one shown spurious, with the values of the calls evaluated
-   on the way in [facts], and [`Undecided] otherwise. *)
-let outcome ?(abstracted = false) sys prop cex =
+   The outcome is [`Genuine path] for a genuine counterexample, [`Spurious]
+   for one shown spurious, with the values of the calls evaluated on the
+   way in [facts], and [`Undecided] otherwise. The [path] of a genuine
+   counterexample is the model of the last query, if the solver gives it:
+   an execution of the system with the inputs of the counterexample, where
+   the calls past the unrollings that it executes have the values of the
+   functions, unlike in the counterexample, where those calls may have any
+   value. With [~with_path:false], the path is not read, and is [None]. *)
+let outcome ?(abstracted = false) ?(with_path = true) sys prop cex =
   let path = Model.path_of_list cex in
   let k = Numeral.of_int (Model.path_length path - 1) in
   let steps = List.init (Numeral.to_int k + 1) Numeral.of_int in
@@ -661,6 +666,25 @@ let outcome ?(abstracted = false) sys prop cex =
         true
       | `Not_unique | `Unknown -> instantiate call
   in
+  (* The whole path of the model, the containers included, as the engines
+     read it, or [None] if the solver does not give it: the
+     counterexample is genuine all the same *)
+  let path_of_model solver =
+    try
+      let model =
+        SMTSolver.get_var_values
+          ~array_limit:(`Omit SMTSolver.max_array_elements)
+          solver
+          (TransSys.get_state_var_bounds sys)
+          (TransSys.vars_of_bounds sys Numeral.zero k)
+      in
+      Some
+        (Model.path_from_model (TransSys.state_vars sys) model k
+         |> Model.path_to_list)
+    with
+    | SMTSolver.Unknown | Failure _ | Invalid_argument _ | Not_found ->
+      None
+  in
   let rec loop n =
     if n = 0 then `Undecided else
     let observed = observed () in
@@ -690,7 +714,13 @@ let outcome ?(abstracted = false) sys prop cex =
          sending it the whole system again *)
       try
         SMTSolver.check_sat_and_get_term_values solver
-          (fun _ values -> `Sat values)
+          (fun solver values ->
+             (* The model of a genuine counterexample is read before the
+                pop, which discards it *)
+             match (try new_calls values with Exit -> None) with
+             | Some [] ->
+               `Genuine (if with_path then path_of_model solver else None)
+             | calls -> `Sat calls)
           (fun _ -> `Unsat)
           observed
       with SMTSolver.Unknown -> `Unknown
@@ -698,13 +728,11 @@ let outcome ?(abstracted = false) sys prop cex =
     if kept then SMTSolver.pop solver else drop_round_solver () ;
     match outcome with
     | `Unknown -> `Undecided
-    | `Unsat -> `Result false
-    | `Sat values ->
-      match (try new_calls values with Exit -> None) with
-      | None -> `Undecided
-      | Some [] -> `Result true
-      | Some calls ->
-        if List.for_all settle calls then loop (n - 1) else `Undecided
+    | `Unsat -> `Spurious
+    | `Genuine path -> `Genuine path
+    | `Sat None -> `Undecided
+    | `Sat (Some calls) ->
+      if List.for_all settle calls then loop (n - 1) else `Undecided
   in
   let result =
     try loop max_evaluation_rounds with
@@ -733,11 +761,14 @@ let outcome ?(abstracted = false) sys prop cex =
 
 (* The recursive functions the counterexample to the property may be
    spurious for: a cutoff of theirs is reached, and the counterexample is
-   not known to be genuine *)
+   not known to be genuine. A genuine counterexample is given back, with
+   the values the functions have for the calls past the unrollings it
+   executes, if the solver gave them. *)
 let suspect sys prop cex =
   match TransSys.cutoffs_reached sys cex with
-  | [] -> []
+  | [] -> `Genuine cex
   | reached ->
+    let reached = `Reached reached in
     (* The functions are all to be unrolled further already: whether the
        counterexample is spurious or not, the engines run again on the
        system with them unrolled, and a genuine counterexample is found
@@ -745,7 +776,8 @@ let suspect sys prop cex =
        is a solver process to start: a round that falsifies a hundred
        properties on their first counterexample would otherwise put a
        hundred queries to as many solvers before it ends. *)
-    if List.for_all (fun f -> Scope.Set.mem f !requested_functions) reached
+    let `Reached functions = reached in
+    if List.for_all (fun f -> Scope.Set.mem f !requested_functions) functions
     then reached
     (* A function the supervisor has no definition of, because it is not
        definable or the solver does not take recursive definitions, cannot
@@ -753,13 +785,13 @@ let suspect sys prop cex =
        unrollings is never known to be genuine *)
     else
       let evaluable = TransSys.evaluable_functions sys in
-      if not (List.for_all (fun f -> List.exists (Scope.equal f) evaluable) reached)
+      if not (List.for_all (fun f -> List.exists (Scope.equal f) evaluable) functions)
       then reached
       else if not (within_budgets ()) then reached
       else
         match counted (fun () -> outcome sys prop cex) with
-        | `Result true -> []
-        | `Result false | `Undecided -> reached
+        | `Genuine path -> `Genuine (Option.value path ~default:cex)
+        | `Spurious | `Undecided -> reached
 
 (* Run [f] with a round solver, an evaluator and tables of facts of its own,
    for a system other than the one of the round, whose symbols the round's
@@ -822,8 +854,10 @@ let check_abstractions ~sliced sys prop cex =
               the facts of the check, before [isolated] restores those of
               the round. *)
            let check sys =
-             let outcome = outcome ~abstracted:true sys prop cex in
-             ( if outcome = `Result false
+             let outcome =
+               outcome ~abstracted:true ~with_path:false sys prop cex
+             in
+             ( if outcome = `Spurious
                && Flags.Contracts.rec_learn_values () then
                  Facts.iter (Facts.replace learned) facts ) ;
              outcome
@@ -837,8 +871,9 @@ let check_abstractions ~sliced sys prop cex =
            | Some sliced_sys -> isolated (fun () -> check sliced_sys)
            | None -> check sys)
     in
-    if outcome = `Result true then
-      genuine_props := SSet.add prop !genuine_props)
+    match outcome with
+    | `Genuine _ -> genuine_props := SSet.add prop !genuine_props
+    | `Spurious | `Undecided -> ())
 
 let genuine_properties () = SSet.elements !genuine_props
 
