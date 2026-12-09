@@ -984,6 +984,21 @@ have, or cannot be checked in time; and the other callees are refined as
 before. A check such as `Fact(4) = 25` is then falsified in the first
 analysis of the caller, which is not analyzed again up to the limit.
 
+No refinement can rule out a counterexample once the recursive functions it
+relies on cannot be refined further: those unrolled `--rec_unrollings` times
+already in the refinements of a caller, and those of the recursive group of
+the function whose contract is being proved, whose recursive calls keep the
+contract as their induction hypothesis. If the check does not show such a
+counterexample genuine, either because it is spurious or because it cannot
+be decided in time, the property is left unknown rather than falsified, and
+Kind 2 says so. This applies whether or not the analysis is compositional,
+so it covers an `opaque` function as well. A guarantee such as `r >= 0` for
+`Alt` is then unknown with one unrolling, not falsified, and the warning
+points to `--rec_contract_unrollings`. A guarantee that is false is
+falsified only when the check shows a counterexample genuine. A check can
+fail to settle a counterexample whose arguments are large, such as
+`Alt(32286)`, and the property is left unknown then.
+
 When the check shows the counterexample spurious, the property cannot fail
 with the values the functions have, and the values of the calls it
 evaluated are not lost: those of the functions proved terminating (see
@@ -1026,9 +1041,9 @@ of a non-compositional analysis, whatever the value of `--compositional`.
 
 | Option (default) | Non-compositional, or function unrolled | Compositional, not modular, function abstracted | Compositional and modular, function abstracted |
 | --- | --- | --- | --- |
-| `--rec_unrollings` (2) | How many times the function is unrolled within the analysis of a caller. A property whose counterexamples still reach a call past the unrollings is left unknown. | No effect. The call is abstracted by the contract and never refined, so a counterexample that relies on the contract is reported as found. | How many times the caller is refined, each time with the body unrolled once more (each refinement is a new analysis). A property not proved at the limit keeps the result of the last refinement. |
+| `--rec_unrollings` (2) | How many times the function is unrolled within the analysis of a caller. A property whose counterexamples still reach a call past the unrollings is left unknown. | No effect. The call is abstracted by the contract and never refined, so a counterexample that relies on the contract is reported as found. | How many times the caller is refined, each time with the body unrolled once more (each refinement is a new analysis). A property not proved at the limit is left unknown, unless a counterexample is shown genuine. |
 | `--rec_instances` (100) | Stops the unrolling early when the next one is expected to create more instances than this. The properties are then left unknown, as at the limit. | No effect. | No effect on the refinements, which only `--rec_unrollings` bounds. |
-| `--rec_contract_unrollings` (1) | No effect, except for an `opaque` function in a modular analysis, as in the last column. | No effect: the analysis of the function itself is not run. | How many times the body is unrolled in the analysis of the function itself, before its recursive calls are abstracted by its contract. |
+| `--rec_contract_unrollings` (1) | No effect, except for an `opaque` function in a modular analysis, or one that is the main system, as in the last column. | No effect: the analysis of the function itself is not run, unless the function is the main system, as in the last column. | How many times the body is unrolled in the analysis of the function itself, before its recursive calls are abstracted by its contract. |
 | `--rec_learn_values` (true) | No effect. | No effect. | Whether the values of the calls evaluated in checking a spurious counterexample are given to the refinements of the caller. |
 
 In a modular analysis, a call at constant arguments to a function proved

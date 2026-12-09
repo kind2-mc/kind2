@@ -73,6 +73,13 @@ let ordered_scopes_of (type s) : s t -> Scope.t list = function
 
   | Horn _ -> assert false
 
+let all_subsystems (type s) : s t -> s S.t list = function
+  | Lustre (main_subs, _, _) -> S.all_subsystems_of_list main_subs
+  | Moxi checks ->
+    S.all_subsystems_of_list (MoxiInput.subsystems_of_checks checks)
+  | Native subsystem -> S.all_subsystems subsystem
+  | Horn _ -> assert false
+
 let analyzable_subsystems (type s) : s t -> s S.t list = function
   | Lustre (main_subs, _, _) ->
     let subsystems' =

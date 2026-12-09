@@ -7,7 +7,9 @@ function once, then up to --rec_unrollings times, its recursive calls
 abstracted by the contract, and stop there. Each refinement is an analysis
 of the caller. The first analysis falsifies the
 check, and the documented exit code counts every analysis, so this checks
-the number of analyses of the caller and their answers.
+the number of analyses of the caller and their answers. At the limit, the
+counterexamples still rely on the contract of the recursive calls past the
+unrollings, and they are not genuine: the check is left unknown.
 
 The values of the calls that the check of a spurious counterexample
 evaluates would otherwise prove the check in the first refinement (see
@@ -58,12 +60,12 @@ def answers_of_main(model, limit):
     "model, limit, expected",
     [
         # Fact(1) = 1 needs Fact(0) to be the body: two unrollings. At the
-        # limit, no further refinement is tried.
-        ("rec_def_contract_unrolled.lus", 1, ["falsifiable", "falsifiable"]),
+        # limit, no further refinement is tried, and the check is unknown.
+        ("rec_def_contract_unrolled.lus", 1, ["falsifiable", "unknown"]),
         ("rec_def_contract_unrolled.lus", 2, ["falsifiable", "falsifiable", "valid"]),
         ("rec_def_contract_unrolled.lus", 3, ["falsifiable", "falsifiable", "valid"]),
         # Fact(3) = 6 needs Fact(0) to be the body: four unrollings
-        ("rec_def_contract_refined.lus", 2, ["falsifiable"] * 3),
+        ("rec_def_contract_refined.lus", 2, ["falsifiable"] * 2 + ["unknown"]),
         ("rec_def_contract_refined.lus", 4, ["falsifiable"] * 4 + ["valid"]),
     ],
 )

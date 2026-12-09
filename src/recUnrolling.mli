@@ -107,10 +107,29 @@ val declare_and_init : SMTSolver.t -> TransSys.t -> Numeral.t -> unit
     unrollings, and takes from the same budget; an undecided counterexample
     is not recorded. It is made on the system [sliced ()] gives, the system
     of the analysis sliced to the property, if any, and on the system of the
-    analysis otherwise. The supervisor is meant to call this. *)
+    analysis otherwise. The supervisor is meant to call this.
+
+    [at_end f] is [Some e] when no analysis can refine the recursive
+    function [f] further than in this one, [e] saying why, and [None]
+    otherwise. When that holds of every function with an abstracted
+    instance in the sliced system, the counterexample is checked in any
+    analysis, compositional and modular or not, and if it is not shown
+    genuine, the property is given up on (see [is_exhausted]): no refinement
+    can rule the counterexample out, and it may rely on outputs the
+    functions do not have. The outcome is then [`Give_up functions], with
+    the functions not given up on before, each with its [e], for the
+    supervisor to leave the property unknown and say why. A later
+    counterexample to a property given up on is checked again, and
+    reported if it is shown genuine. It is [`Report] otherwise, for the
+    supervisor to report the counterexample, and always for a termination
+    check, which the contracts of the recursive calls do not constrain:
+    its counterexample is checked only in an analysis that refines, as
+    before, to record it if it is genuine. *)
 val check_abstractions :
   sliced:(unit -> TransSys.t option) ->
-  TransSys.t -> string -> (StateVar.t * Model.value list) list -> unit
+  at_end:(Scope.t -> 'a option) ->
+  TransSys.t -> string -> (StateVar.t * Model.value list) list ->
+  [ `Report | `Give_up of (Scope.t * 'a) list ]
 
 (** The properties recorded by [check_abstractions] since [reset] *)
 val genuine_properties : unit -> string list

@@ -41,6 +41,11 @@ let genuine_props = ref SSet.empty
    that were reported *)
 let reported = ref Scope.Set.empty
 
+(* The functions whose contract a counterexample relied on where no
+   refinement of the function can rule it out, and that were reported (see
+   [check_abstractions]) *)
+let reported_abstracted = ref Scope.Set.empty
+
 let depth param f =
   match Analysis.param_unrollings_of_scope param f with
   | Some n -> n
@@ -411,6 +416,7 @@ let reset () =
   genuine_props := SSet.empty ;
   Facts.reset learned ;
   reported := Scope.Set.empty ;
+  reported_abstracted := Scope.Set.empty ;
   current_count := 0 ;
   previous_count := 0
 
@@ -851,51 +857,115 @@ let isolated f =
       evaluator_started := saved_evaluator_started)
     f
 
-let check_abstractions ~sliced sys prop cex =
-  if Flags.Contracts.compositional ()
-  && Flags.modular ()
-  && Flags.Contracts.refinement ()
-  && TransSys.abstracted_instances sys = []
-  then
+let check_abstractions ~sliced ~at_end sys prop cex =
+  let refining =
+    Flags.Contracts.compositional ()
+    && Flags.modular ()
+    && Flags.Contracts.refinement ()
+  in
+  match TransSys.abstracted_instances sys with
+  | [] ->
     (* No recursive function is abstracted by its contract in the system,
        sliced as it is to what the properties depend on: refining one
        cannot change what the counterexample relies on *)
-    genuine_props := SSet.add prop !genuine_props
-  else if Flags.Contracts.compositional ()
-  && Flags.modular ()
-  && Flags.Contracts.refinement ()
-  && within_budgets ()
-  then (
-    let outcome =
-      counted
-        (fun () ->
-           (* A counterexample shown spurious only failed with values of
-              the calls that the functions do not have: the values they do
-              have, evaluated on the way, are kept for the refinements of
-              the system (see [Analysis.info.learned]). They are taken from
-              the facts of the check, before [isolated] restores those of
-              the round. *)
-           let check sys =
-             let outcome =
-               outcome ~abstracted:true ~with_path:false sys prop cex
-             in
-             ( if outcome = `Spurious
-               && Flags.Contracts.rec_learn_values () then
-                 Facts.iter (Facts.replace learned) facts ) ;
-             outcome
-           in
-           (* On the system sliced to the property, the counterexample only
-              executes the calls the property depends on, or an assertion
-              or an assumption does: a call it executes on the whole
-              system, but that cannot change the answer, would leave it
-              undecided if it cannot be evaluated *)
-           match sliced () with
-           | Some sliced_sys -> isolated (fun () -> check sliced_sys)
-           | None -> check sys)
+    if refining then genuine_props := SSet.add prop !genuine_props ;
+    `Report
+  | instances ->
+    (* The functions whose contract the counterexample may rely on, those
+       with an abstracted instance in the system sliced to the property,
+       and where each stands in its refinement. When none of them can be
+       refined further, a counterexample not shown genuine may rely on
+       outputs the functions do not have, and no further analysis can rule
+       it out: the property is left unknown rather than reported falsified
+       by a counterexample that may well be spurious, as for a cutoff at
+       the limit (see [request]).
+
+       A termination check is never left unknown that way: it is stated
+       over the arguments of a recursive call, which the contract of the
+       callee does not constrain, the constraints of the call being
+       guarded by the checks (see [LustreTransSys]). Its counterexample is
+       checked when refining, as refining another function its arguments
+       depend on may rule it out, and reported otherwise.
+
+       The instances of the sliced system are among those of the system:
+       when none of the functions of the latter is at its end, none of
+       the former is, and the system is not sliced for nothing. *)
+    let termination_check =
+      match TransSys.property_of_name sys prop with
+      | { Property.prop_source = Property.TerminationCheck _ } -> true
+      | _ -> false
+      | exception Not_found -> false
     in
-    match outcome with
-    | `Genuine _ -> genuine_props := SSet.add prop !genuine_props
-    | `Spurious | `Undecided -> ())
+    let ends =
+      if termination_check
+      || List.for_all (fun (f, _, _, _) -> at_end f = None) instances
+      then []
+      else
+        (match sliced () with Some sliced_sys -> sliced_sys | None -> sys)
+        |> TransSys.abstracted_instances
+        |> List.fold_left
+          (fun acc (f, _, _, _) ->
+             if List.exists (fun (g, _) -> Scope.equal f g) acc then acc
+             else (f, at_end f) :: acc)
+          []
+    in
+    let ends =
+      if ends <> [] && List.for_all (fun (_, e) -> e <> None) ends then
+        Some (List.map (fun (f, e) -> f, Option.get e) ends)
+      else None
+    in
+    let give_up ends =
+      exhausted := SSet.add prop !exhausted ;
+      let unreported =
+        List.filter
+          (fun (f, _) -> not (Scope.Set.mem f !reported_abstracted))
+          ends
+      in
+      reported_abstracted :=
+        List.fold_left
+          (fun s (f, _) -> Scope.Set.add f s)
+          !reported_abstracted unreported ;
+      `Give_up unreported
+    in
+    if (refining || ends <> None) && within_budgets () then (
+      let outcome =
+        counted
+          (fun () ->
+             (* A counterexample shown spurious only failed with values of
+                the calls that the functions do not have: the values they
+                do have, evaluated on the way, are kept for the refinements
+                of the system (see [Analysis.info.learned]). They are taken
+                from the facts of the check, before [isolated] restores
+                those of the round. *)
+             let check sys =
+               let outcome =
+                 outcome ~abstracted:true ~with_path:false sys prop cex
+               in
+               ( if outcome = `Spurious
+                 && refining
+                 && Flags.Contracts.rec_learn_values () then
+                   Facts.iter (Facts.replace learned) facts ) ;
+               outcome
+             in
+             (* On the system sliced to the property, the counterexample
+                only executes the calls the property depends on, or an
+                assertion or an assumption does: a call it executes on the
+                whole system, but that cannot change the answer, would
+                leave it undecided if it cannot be evaluated *)
+             match sliced () with
+             | Some sliced_sys -> isolated (fun () -> check sliced_sys)
+             | None -> check sys)
+      in
+      match outcome, ends with
+      | `Genuine _, _ ->
+        if refining then genuine_props := SSet.add prop !genuine_props ;
+        `Report
+      | (`Spurious | `Undecided), Some ends -> give_up ends
+      | (`Spurious | `Undecided), None -> `Report)
+    else
+      match ends with
+      | Some ends -> give_up ends
+      | None -> `Report
 
 let genuine_properties () = SSet.elements !genuine_props
 
