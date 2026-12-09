@@ -916,6 +916,21 @@ the callers), or declared `transparent`, is unrolled with its recursive calls
 left unconstrained, as above, while an `opaque` function is always abstracted
 by its contract.
 
+Within the recursive group of the function, the guarantees of an abstracted
+call are assumed only when the termination checks of the call hold, and the
+checks remain properties to prove. A call from another node or function is
+abstracted like a call to any other node with a contract: its guarantees are
+assumed with no such condition, so they are trusted, as is the termination
+of the function. Only the analysis of the function itself proves both, and
+only a modular analysis (`--modular true`) runs it. A compositional analysis
+that is not modular therefore checks neither the contract nor the
+termination of the function, and reports no termination check for it. A
+guarantee that only a non-terminating definition satisfies can then prove
+the properties of the caller. For example, `r = 1 + Loop(n)` with
+`decreases n` and `guarantee r > 0` proves `Loop(x) > 0` in the caller.
+Running the analysis modularly proves or falsifies the termination checks
+and the contract of `Loop` as well.
+
 In the analysis of the function itself, which proves its contract, the body
 is unrolled once before the recursive calls are abstracted by the contract.
 A guarantee may hold without following from the guarantees of the calls one
@@ -985,6 +1000,22 @@ unrollings than `--rec_unrollings` allows, such as `Sum(20)` for a `Sum`
 that recurses down to 0, is then proved rather than left unknown. A call
 whose value cannot be computed in time, or is not unique, is left as it
 was.
+
+The table below summarizes when each option bounding the unrollings takes
+effect. "Abstracted" refers to a function that has a contract to abstract it
+with, or one declared `opaque`. A function without such a contract, or one
+declared `transparent`, is "unrolled" in every analysis. Its column is the one
+of a non-compositional analysis, whatever the value of `--compositional`.
+
+| Option (default) | Non-compositional, or function unrolled | Compositional, not modular, function abstracted | Compositional and modular, function abstracted |
+| --- | --- | --- | --- |
+| `--rec_unrollings` (2) | How many times the function is unrolled within the analysis of a caller. A property whose counterexamples still reach a call past the unrollings is left unknown. | No effect. The call is abstracted by the contract and never refined, so a counterexample that relies on the contract is reported as found. | How many times the caller is refined, each time with the body unrolled once more (each refinement is a new analysis). A property not proved at the limit keeps the result of the last refinement. |
+| `--rec_instances` (100) | Stops the unrolling early when the next one is expected to create more instances than this. The properties are then left unknown, as at the limit. | No effect. | No effect on the refinements, which only `--rec_unrollings` bounds. |
+| `--rec_contract_unrollings` (1) | No effect, except for an `opaque` function in a modular analysis, as in the last column. | No effect: the analysis of the function itself is not run. | How many times the body is unrolled in the analysis of the function itself, before its recursive calls are abstracted by its contract. |
+| `--rec_learn_values` (true) | No effect. | No effect. | Whether the values of the calls evaluated in checking a spurious counterexample are given to the refinements of the caller. |
+
+In a modular analysis, a call at constant arguments to a function proved
+terminating is evaluated, as described above, whatever these limits.
 
 A call to a recursive function may be applied to a quantified variable (see
 the [limitations]({{< relref "/inputs-and-outputs/arrays#limitations" >}})

@@ -1366,13 +1366,19 @@ module Contracts = struct
       Format.fprintf fmt
       "@[<v>\
         Maximum number of instances of recursive functions the unrolling@ \
-        of the functions may create in a system, outside of compositional@ \
-        analyses. A function whose body makes several recursive calls,@ \
-        or calls other recursive functions, has the instances multiplied@ \
-        at every unrolling; no function is unrolled further when the next@ \
-        unrolling is expected to exceed <int> instances, and the@ \
-        properties whose counterexamples reach their recursive calls are@ \
-        left unknown, as at the limit set with --rec_unrollings@ \
+        of the functions may create in a system. It applies to the@ \
+        functions whose recursive calls past the unrollings are left@ \
+        unconstrained: in a non-compositional analysis, every function not@ \
+        declared opaque, and in a compositional one, a function with no@ \
+        contract to abstract it with, or declared transparent. It does not@ \
+        bound the refinements of a compositional and modular analysis,@ \
+        which only --rec_unrollings bounds. A function whose body makes@ \
+        several recursive calls, or calls other recursive functions, has@ \
+        the instances multiplied at every unrolling; no function is@ \
+        unrolled further when the next unrolling is expected to exceed@ \
+        <int> instances, and the properties whose counterexamples reach@ \
+        their recursive calls are left unknown, as at the limit set with@ \
+        --rec_unrollings.@ \
         Default: %d\
       @]"
       rec_instances_default
