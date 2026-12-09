@@ -343,15 +343,34 @@ let neg_num t =
   else if Term.is_decimal t then Term.mk_dec (Decimal.neg (Term.decimal_of_term t))
   else Term.mk_minus [t]
 
+(* Whether the values of [range] are among -1, 0 and 1 *)
+let is_units = function
+  | Set ks -> List.for_all (fun k -> is_num (-1) k || is_num 0 k || is_num 1 k) ks
+  | Bound n -> n <= 1
+  | Free -> false
+
 (* [c0 + c1 f1 + ... + cn fn], without the terms whose coefficient is the
    constant 0, and with [f] and [- f] for the coefficients 1 and -1: the
-   candidates are printed, and the unknowns are constants in them *)
-let combine ty c0 coefs feats =
+   candidates are printed, and the unknowns are constants in them.
+
+   With [units], the coefficients are known to be among -1, 0 and 1, and a
+   coefficient that is an unknown selects [f], [- f] or 0 rather than
+   multiplying [f]. In the refutation query the features are the values of
+   the inputs at the points, which can be large: as a product, an integer
+   coefficient makes the query one the solver searches by branching on
+   integers, and its time on the same query ranged from under a second to
+   minutes with its random seed alone. As a selection the query is
+   propositional in the coefficients and takes under a second. *)
+let combine ?(units = false) ty c0 coefs feats =
   let pos, neg =
     List.fold_left2 (fun (pos, neg) c f ->
       if is_num 0 c then pos, neg
       else if is_num 1 c then f :: pos, neg
       else if is_num (-1) c then pos, f :: neg
+      else if units then
+        Term.mk_ite (Term.mk_eq [c; num ty 1]) f
+          (Term.mk_ite (Term.mk_eq [c; num ty (-1)]) (Term.mk_minus [f]) (num ty 0))
+        :: pos, neg
       else Term.mk_times [c; f] :: pos, neg)
       ([], []) coefs feats
   in
@@ -372,7 +391,7 @@ let linear ty feats ~coefs ~const =
   { unknown_types = List.init (List.length feats + 1) (fun _ -> ty) ;
     term_of = (fun fe cs ->
       match cs with
-      | c0 :: cs -> combine ty c0 cs (List.map fe feats)
+      | c0 :: cs -> combine ~units:(is_units coefs) ty c0 cs (List.map fe feats)
       | [] -> assert false) ;
     constraint_of = (fun cs ->
       match cs with
@@ -398,7 +417,7 @@ let atom ty feats ~threshold =
         with
         | [a, f] when is_num 1 a -> Term.mk_leq [f; b]
         | [a, f] when is_num (-1) a -> Term.mk_geq [f; neg_num b]
-        | _ -> Term.mk_leq [combine ty (num ty 0) cs feats; b])
+        | _ -> Term.mk_leq [combine ~units:true ty (num ty 0) cs feats; b])
       | [] -> assert false) ;
     constraint_of = (fun cs ->
       match cs with
