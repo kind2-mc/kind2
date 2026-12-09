@@ -870,18 +870,7 @@ let check_abstractions ~sliced ~at_end sys prop cex =
        cannot change what the counterexample relies on *)
     if refining then genuine_props := SSet.add prop !genuine_props ;
     `Report
-  | _ when SSet.mem prop !exhausted -> `Give_up []
-  | _ when
-      (match TransSys.property_of_name sys prop with
-       | { Property.prop_source = Property.TerminationCheck _ } -> true
-       | _ -> false
-       | exception Not_found -> false) ->
-    (* A termination check is stated over the arguments of a recursive
-       call, which the contract of the callee does not constrain: the
-       constraints of the call are guarded by the checks (see
-       [LustreTransSys]), and its counterexample is reported *)
-    `Report
-  | _ ->
+  | instances ->
     (* The functions whose contract the counterexample may rely on, those
        with an abstracted instance in the system sliced to the property,
        and where each stands in its refinement. When none of them can be
@@ -889,15 +878,36 @@ let check_abstractions ~sliced ~at_end sys prop cex =
        outputs the functions do not have, and no further analysis can rule
        it out: the property is left unknown rather than reported falsified
        by a counterexample that may well be spurious, as for a cutoff at
-       the limit (see [request]). *)
+       the limit (see [request]).
+
+       A termination check is never left unknown that way: it is stated
+       over the arguments of a recursive call, which the contract of the
+       callee does not constrain, the constraints of the call being
+       guarded by the checks (see [LustreTransSys]). Its counterexample is
+       checked when refining, as refining another function its arguments
+       depend on may rule it out, and reported otherwise.
+
+       The instances of the sliced system are among those of the system:
+       when none of the functions of the latter is at its end, none of
+       the former is, and the system is not sliced for nothing. *)
+    let termination_check =
+      match TransSys.property_of_name sys prop with
+      | { Property.prop_source = Property.TerminationCheck _ } -> true
+      | _ -> false
+      | exception Not_found -> false
+    in
     let ends =
-      (match sliced () with Some sliced_sys -> sliced_sys | None -> sys)
-      |> TransSys.abstracted_instances
-      |> List.fold_left
-        (fun acc (f, _, _, _) ->
-           if List.exists (fun (g, _) -> Scope.equal f g) acc then acc
-           else (f, at_end f) :: acc)
-        []
+      if termination_check
+      || List.for_all (fun (f, _, _, _) -> at_end f = None) instances
+      then []
+      else
+        (match sliced () with Some sliced_sys -> sliced_sys | None -> sys)
+        |> TransSys.abstracted_instances
+        |> List.fold_left
+          (fun acc (f, _, _, _) ->
+             if List.exists (fun (g, _) -> Scope.equal f g) acc then acc
+             else (f, at_end f) :: acc)
+          []
     in
     let ends =
       if ends <> [] && List.for_all (fun (_, e) -> e <> None) ends then

@@ -150,7 +150,7 @@ let refinement_end input_sys aparam =
   in
   let groups =
     lazy (
-      InputSystem.analyzable_subsystems input_sys
+      InputSystem.all_subsystems input_sys
       |> List.filter_map (fun { SubSystem.scope ; SubSystem.rec_group } ->
         Option.map (fun g -> scope, g) rec_group))
   in
@@ -161,12 +161,12 @@ let refinement_end input_sys aparam =
   in
   fun f ->
     match Scope.Map.find_opt f unrollings with
-    | Some n when n >= Flags.Contracts.rec_unrollings () -> Some (`Limit n)
+    | Some n when n >= Flags.Contracts.rec_unrollings () -> Some `Limit
     | Some _ -> None
     | None ->
       match group_of f, group_of top with
       | Some g, Some g' when g = g' ->
-        Some (`Induction (Flags.Contracts.rec_contract_unrollings ()))
+        Some `Induction
       | _ -> None
 
 let handle_events input_sys aparam trans_sys =
@@ -241,33 +241,44 @@ let handle_events input_sys aparam trans_sys =
               let induction, limit =
                 List.partition_map
                   (function
-                    | f, `Induction n -> Either.Left (f, n)
-                    | f, `Limit n -> Either.Right (f, n))
+                    | f, `Induction -> Either.Left f
+                    | f, `Limit -> Either.Right f)
                   functions
               in
+              (* The number of unrollings is the same for every function
+                 at its end for the same reason: the one of the analysis
+                 of the function itself, or the limit of the refinements *)
+              let plural n = if n = 1 then "" else "s" in
+              let one = function [_] -> true | _ -> false in
               ( match induction with
                 | [] -> ()
-                | (_, n) :: _ ->
+                | _ ->
+                  let n = Flags.Contracts.rec_contract_unrollings () in
                   KEvent.log L_warn
-                    "@[<hov>Counterexamples rely on the contract of %a for \
-                     the recursive calls past %d unrolling%s of its body, \
-                     the induction hypothesis of the proof of its \
-                     contract, and are not shown genuine;@ the properties \
-                     they falsify are left unknown. A stronger contract, or \
-                     more unrollings with --rec_contract_unrollings, may \
-                     prove them.@]"
-                    pp_functions (List.map fst induction)
-                    n (if n = 1 then "" else "s") ) ;
+                    "@[<hov>Counterexamples rely on the contract%s of %a \
+                     for the recursive calls past %d unrolling%s of %s, \
+                     the induction hypothesis of the proof of %s, and are \
+                     not shown genuine;@ the properties they falsify are \
+                     left unknown. A stronger contract, or more unrollings \
+                     with --rec_contract_unrollings, may prove them.@]"
+                    (if one induction then "" else "s")
+                    pp_functions induction
+                    n (plural n)
+                    (if one induction then "its body" else "their bodies")
+                    (if one induction then "its contract"
+                     else "their contracts") ) ;
               ( match limit with
                 | [] -> ()
-                | (_, n) :: _ ->
+                | _ ->
+                  let n = Flags.Contracts.rec_unrollings () in
                   KEvent.log L_warn
-                    "@[<hov>Counterexamples rely on the contract of %a for \
-                     the recursive calls past %d unrolling%s, the limit, \
-                     and are not shown genuine;@ the properties they \
-                     falsify are left unknown.@]"
-                    pp_functions (List.map fst limit)
-                    n (if n = 1 then "" else "s") ) ;
+                    "@[<hov>Counterexamples rely on the contract%s of %a \
+                     for the recursive calls past %d unrolling%s, the \
+                     limit, and are not shown genuine;@ the properties \
+                     they falsify are left unknown.@]"
+                    (if one limit then "" else "s")
+                    pp_functions limit
+                    n (plural n) ) ;
               None )
         | `Reached reached ->
           ( match RecUnrolling.request aparam p reached with

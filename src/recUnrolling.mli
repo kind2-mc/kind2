@@ -118,10 +118,13 @@ val declare_and_init : SMTSolver.t -> TransSys.t -> Numeral.t -> unit
     can rule the counterexample out, and it may rely on outputs the
     functions do not have. The outcome is then [`Give_up functions], with
     the functions not given up on before, each with its [e], for the
-    supervisor to leave the property unknown and say why; a property given
-    up on before gives [`Give_up []]. It is [`Report] otherwise, for the
+    supervisor to leave the property unknown and say why. A later
+    counterexample to a property given up on is checked again, and
+    reported if it is shown genuine. It is [`Report] otherwise, for the
     supervisor to report the counterexample, and always for a termination
-    check, which the contracts of the recursive calls do not constrain. *)
+    check, which the contracts of the recursive calls do not constrain:
+    its counterexample is checked only in an analysis that refines, as
+    before, to record it if it is genuine. *)
 val check_abstractions :
   sliced:(unit -> TransSys.t option) ->
   at_end:(Scope.t -> 'a option) ->
