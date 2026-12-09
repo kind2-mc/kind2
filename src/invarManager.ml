@@ -254,19 +254,23 @@ let handle_events input_sys aparam trans_sys =
                 | [] -> ()
                 | _ ->
                   let n = Flags.Contracts.rec_contract_unrollings () in
+                  (* The body unrolled is that of the function analyzed,
+                     whose contract is proved; the functions named may be
+                     others of its recursive group, whose calls in that
+                     body are abstracted by their contracts *)
+                  let top = (Analysis.info_of_param aparam).Analysis.top in
                   KEvent.log L_warn
                     "@[<hov>Counterexamples rely on the contract%s of %a \
-                     for the recursive calls past %d unrolling%s of %s, \
-                     the induction hypothesis of the proof of %s, and are \
-                     not shown genuine;@ the properties they falsify are \
-                     left unknown. A stronger contract, or more unrollings \
-                     with --rec_contract_unrollings, may prove them.@]"
+                     for the recursive calls past %d unrolling%s of the \
+                     body of %a, the induction hypothesis of the proof of \
+                     its contract, and are not shown genuine;@ the \
+                     properties they falsify are left unknown. A stronger \
+                     contract, or more unrollings with \
+                     --rec_contract_unrollings, may prove them.@]"
                     (if one induction then "" else "s")
                     pp_functions induction
                     n (plural n)
-                    (if one induction then "its body" else "their bodies")
-                    (if one induction then "its contract"
-                     else "their contracts") ) ;
+                    (KEvent.pp_print_user_node_name input_sys) top ) ;
               ( match limit with
                 | [] -> ()
                 | _ ->
