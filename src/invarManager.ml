@@ -138,10 +138,43 @@ let finite_counterexample input_sys aparam trans_sys p cex =
         | SMTSolver.Died _ | Failure _ | Invalid_argument _ | Not_found
         | Unix.Unix_error _ | End_of_file | Sys_error _ -> None
 
-let handle_events input_sys aparam trans_sys = 
+(* Whether no analysis refines the recursive function [f] further than the
+   analysis [aparam] of [input_sys], and why: the refinements of a caller
+   unrolled it up to --rec_unrollings times already, or it is in the
+   recursive group of the top system, whose contract is the induction
+   hypothesis of the proof of the contract, and is not refined (see
+   [Strategy]) *)
+let refinement_end input_sys aparam =
+  let { Analysis.top ; Analysis.unrollings } =
+    Analysis.info_of_param aparam
+  in
+  let groups =
+    lazy (
+      InputSystem.analyzable_subsystems input_sys
+      |> List.filter_map (fun { SubSystem.scope ; SubSystem.rec_group } ->
+        Option.map (fun g -> scope, g) rec_group))
+  in
+  let group_of f =
+    List.find_map
+      (fun (scope, g) -> if Scope.equal scope f then Some g else None)
+      (Lazy.force groups)
+  in
+  fun f ->
+    match Scope.Map.find_opt f unrollings with
+    | Some n when n >= Flags.Contracts.rec_unrollings () -> Some (`Limit n)
+    | Some _ -> None
+    | None ->
+      match group_of f, group_of top with
+      | Some g, Some g' when g = g' ->
+        Some (`Induction (Flags.Contracts.rec_contract_unrollings ()))
+      | _ -> None
+
+let handle_events input_sys aparam trans_sys =
 
   (* Receive queued events *)
   let events = KEvent.recv () in
+
+  let at_end = refinement_end input_sys aparam in
 
   (* A property found false by a counterexample that reaches a recursive
      call past the unrollings of its function, whose outputs are
@@ -149,7 +182,10 @@ let handle_events input_sys aparam trans_sys =
      may be spurious, and the event is dropped. The function is unrolled
      further and the engines run again (see [RecUnrolling] and
      [Kind2Flow]), or, when it is at the limit, the property is left
-     unknown. *)
+     unknown. So is a property found false by a counterexample that relies
+     on the contracts of recursive functions that no analysis refines
+     further, if the counterexample is not shown genuine (see
+     [RecUnrolling.check_abstractions]). *)
   let events =
     events |> List.filter_map (function
       | (m, KEvent.PropStatus (p, Property.PropFalse cex)) -> (
@@ -190,10 +226,49 @@ let handle_events input_sys aparam trans_sys =
              the unrollings it executes: whether refining the recursive
              functions whose contracts abstract them may rule the
              counterexample out *)
-          RecUnrolling.check_abstractions
-            ~sliced:(sliced_to_property input_sys aparam trans_sys p)
-            trans_sys p cex ;
-          Some (m, KEvent.PropStatus (p, Property.PropFalse cex))
+          ( match
+              RecUnrolling.check_abstractions
+                ~sliced:(sliced_to_property input_sys aparam trans_sys p)
+                ~at_end trans_sys p cex
+            with
+            | `Report -> Some (m, KEvent.PropStatus (p, Property.PropFalse cex))
+            | `Give_up functions ->
+              (* No refinement can rule the counterexample out: the
+                 property is left unknown *)
+              let pp_functions =
+                pp_print_list (KEvent.pp_print_user_node_name input_sys) ", "
+              in
+              let induction, limit =
+                List.partition_map
+                  (function
+                    | f, `Induction n -> Either.Left (f, n)
+                    | f, `Limit n -> Either.Right (f, n))
+                  functions
+              in
+              ( match induction with
+                | [] -> ()
+                | (_, n) :: _ ->
+                  KEvent.log L_warn
+                    "@[<hov>Counterexamples rely on the contract of %a for \
+                     the recursive calls past %d unrolling%s of its body, \
+                     the induction hypothesis of the proof of its \
+                     contract, and are not shown genuine;@ the properties \
+                     they falsify are left unknown. A stronger contract, or \
+                     more unrollings with --rec_contract_unrollings, may \
+                     prove them.@]"
+                    pp_functions (List.map fst induction)
+                    n (if n = 1 then "" else "s") ) ;
+              ( match limit with
+                | [] -> ()
+                | (_, n) :: _ ->
+                  KEvent.log L_warn
+                    "@[<hov>Counterexamples rely on the contract of %a for \
+                     the recursive calls past %d unrolling%s, the limit, \
+                     and are not shown genuine;@ the properties they \
+                     falsify are left unknown.@]"
+                    pp_functions (List.map fst limit)
+                    n (if n = 1 then "" else "s") ) ;
+              None )
         | `Reached reached ->
           ( match RecUnrolling.request aparam p reached with
             | `At_limit (too_many, at_limit) ->
