@@ -405,6 +405,7 @@ let linear ty feats ~coefs ~const =
    [threshold]: a threshold on an input, a comparison of two inputs, or,
    with no feature, a constant *)
 let atom ty feats ~threshold =
+  let coefs = Set (List.map (num ty) [-1; 0; 1]) in
   { unknown_types = List.init (List.length feats + 1) (fun _ -> ty) ;
     term_of = (fun fe cs ->
       match cs with
@@ -417,14 +418,15 @@ let atom ty feats ~threshold =
         with
         | [a, f] when is_num 1 a -> Term.mk_leq [f; b]
         | [a, f] when is_num (-1) a -> Term.mk_geq [f; neg_num b]
-        | _ -> Term.mk_leq [combine ~units:true ty (num ty 0) cs feats; b])
+        | _ ->
+          Term.mk_leq [combine ~units:(is_units coefs) ty (num ty 0) cs feats; b])
       | [] -> assert false) ;
     constraint_of = (fun cs ->
       match cs with
       | b :: cs ->
         Term.mk_and
           (in_range ty threshold b
-           :: List.map (in_range ty (Set (List.map (num ty) [-1; 0; 1]))) cs)
+           :: List.map (in_range ty coefs) cs)
       | [] -> assert false) ;
     finite = is_finite threshold }
 
