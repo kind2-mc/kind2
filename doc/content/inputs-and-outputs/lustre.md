@@ -862,6 +862,20 @@ decrease, so it is always rejected.
 
 ### How recursive functions are analyzed
 
+For a model with recursive functions, a compositional and modular analysis
+(`--compositional true --modular true`) is recommended. The analysis of each
+function proves its termination checks, and its contract by induction over
+the recursion; the callers then use the contract, and a call is unrolled step
+by step only when the contract is not enough to prove their properties. A
+compositional analysis that is not modular trusts the contracts and the
+termination of the functions that the main system calls, and may report
+counterexamples that rely on a contract weaker than the function. A
+non-compositional analysis only unrolls the functions, and cannot prove a
+property that holds only by induction over the recursion. This only helps
+for the functions that have a contract: a function without one is unrolled
+in every analysis. A modular analysis also runs an analysis for every node
+and function, which takes longer.
+
 Kind 2 unrolls the definition of a recursive function a bounded number of
 times: a call to the function is expanded to its body, and so are the
 recursive calls inside that body, up to a number of unrollings; what the
