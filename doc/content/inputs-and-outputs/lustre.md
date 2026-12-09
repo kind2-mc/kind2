@@ -783,10 +783,11 @@ tel
 For an integer measure, Kind 2 generates two proof obligations per recursive
 call and verifies them like any other property: the measure must be bounded
 below by `0`, and it must strictly decrease (lexicographically, for tuples)
-from caller to callee. The analysis of the function itself, in a modular
-analysis (`--modular true`), verifies them for every recursive call of the
-function, whether or not a property or a guarantee depends on the call, and
-whether or not the function has a contract.
+from caller to callee. The analysis of the function itself verifies them
+for every recursive call of the function, whether or not a property or a
+guarantee depends on the call, and whether or not the function has a
+contract. That analysis runs for the main system in any analysis, and for
+every function in a modular analysis (`--modular true`).
 
 Note the use of `when ... then ... else` rather than plain `if ... then ... else`:
 in Lustre, both branches of an `if` are part of the expression's definition
@@ -921,10 +922,12 @@ call are assumed only when the termination checks of the call hold, and the
 checks remain properties to prove. A call from another node or function is
 abstracted like a call to any other node with a contract: its guarantees are
 assumed with no such condition, so they are trusted, as is the termination
-of the function. Only the analysis of the function itself proves both, and
-only a modular analysis (`--modular true`) runs it. A compositional analysis
-that is not modular therefore checks neither the contract nor the
-termination of the function, and reports no termination check for it. A
+of the function. Only the analysis of the function itself proves both. It
+runs for every function in a modular analysis (`--modular true`), and for
+the main system in any analysis. A compositional analysis that is not
+modular therefore checks neither the contract nor the termination of a
+function that the main system calls, and reports no termination check for
+it. A
 guarantee that only a non-terminating definition satisfies can then prove
 the properties of the caller. For example, `r = 1 + Loop(n)` with
 `decreases n` and `guarantee r > 0` proves `Loop(x) > 0` in the caller.
@@ -984,7 +987,7 @@ of its own, and gives it to the solver of the analysis, whether the contract
 abstracts the function or not. A function is proved terminating when its own
 analysis proved the termination checks of each of its recursive calls, or
 its measure is an ADT one, and so is every recursive function it calls. Only
-a modular analysis runs the analyses of the functions themselves, so in any
+a modular analysis runs the analyses of the functions a node calls, so in any
 other analysis the termination of a function is not known, and a call to it
 is left to its unrolling. In a compositional and modular analysis,
 `Fact(4) = 24` is then proved in the first analysis of the caller, although
