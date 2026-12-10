@@ -70,9 +70,31 @@ val requested : unit -> Scope.t list
     definition, a call that cannot be evaluated or a query that cannot be
     decided in time, or a round whose undecided checks, or whose decided
     ones, have taken their budget, leave the counterexample suspect. The supervisor is meant to
-    call this. *)
+    call this.
+
+    The outcome is [`Reached functions] for a suspect counterexample, and
+    [`Genuine cex] otherwise. A counterexample that reaches no cutoff is
+    given back as it is. One that reaches cutoffs and is shown genuine is
+    replaced by the model of the last query, if the solver gives it: an
+    execution with the same inputs where the calls past the unrollings that
+    it executes have the values of the functions, where the counterexample
+    gives them whatever values falsified the property. It is not replaced
+    when the system leaves out the finiteness constraints of some
+    containers, as the model may have infinite ones. *)
 val suspect :
-  TransSys.t -> string -> (StateVar.t * Model.value list) list -> Scope.t list
+  TransSys.t -> string -> (StateVar.t * Model.value list) list ->
+  [ `Reached of Scope.t list
+  | `Genuine of (StateVar.t * Model.value list) list ]
+
+(** The formulas that fix the term of a variable to its value in a
+    counterexample: an array of known size to the values of its elements;
+    the value of another array is left out *)
+val fix_value : Term.t -> Model.value -> Term.t list
+
+(** [declare_and_init solver sys k] declares the variables of the system
+    up to the instant [k] in the solver, with its sorts and functions, and
+    asserts its global constraints and its initial state at [0] *)
+val declare_and_init : SMTSolver.t -> TransSys.t -> Numeral.t -> unit
 
 (** The counterexample to the property, which is reported, executes
     instances of recursive functions that their contracts abstract, in a
@@ -85,10 +107,29 @@ val suspect :
     unrollings, and takes from the same budget; an undecided counterexample
     is not recorded. It is made on the system [sliced ()] gives, the system
     of the analysis sliced to the property, if any, and on the system of the
-    analysis otherwise. The supervisor is meant to call this. *)
+    analysis otherwise. The supervisor is meant to call this.
+
+    [at_end f] is [Some e] when no analysis can refine the recursive
+    function [f] further than in this one, [e] saying why, and [None]
+    otherwise. When that holds of every function with an abstracted
+    instance in the sliced system, the counterexample is checked in any
+    analysis, compositional and modular or not, and if it is not shown
+    genuine, the property is given up on (see [is_exhausted]): no refinement
+    can rule the counterexample out, and it may rely on outputs the
+    functions do not have. The outcome is then [`Give_up functions], with
+    the functions not given up on before, each with its [e], for the
+    supervisor to leave the property unknown and say why. A later
+    counterexample to a property given up on is checked again, and
+    reported if it is shown genuine. It is [`Report] otherwise, for the
+    supervisor to report the counterexample, and always for a termination
+    check, which the contracts of the recursive calls do not constrain:
+    its counterexample is checked only in an analysis that refines, as
+    before, to record it if it is genuine. *)
 val check_abstractions :
   sliced:(unit -> TransSys.t option) ->
-  TransSys.t -> string -> (StateVar.t * Model.value list) list -> unit
+  at_end:(Scope.t -> 'a option) ->
+  TransSys.t -> string -> (StateVar.t * Model.value list) list ->
+  [ `Report | `Give_up of (Scope.t * 'a) list ]
 
 (** The properties recorded by [check_abstractions] since [reset] *)
 val genuine_properties : unit -> string list

@@ -23,9 +23,8 @@ module LA = LustreAst
 open TypeCheckerContext
 
 (* The kind of declaration a datatype constructor name was found to clash with *)
-type clashing_decl = ClashNode | ClashFunction | ClashFormalParameter | ClashBinder
-  | ClashQuantifierBinder | ClashRefinementBinder | ClashPatternBinder
-  | ClashArrayIndex | ClashLocalVariable | ClashGhostVariable | ClashMode
+type clashing_decl = ClashNode | ClashFunction | ClashFormalParameter
+  | ClashPatternBinder | ClashLocalVariable | ClashGhostVariable | ClashMode
 
 type error_kind = Unknown of string
   | Impossible of string
@@ -36,7 +35,7 @@ type error_kind = Unknown of string
   | AssumptionOnCurrentOutput of HString.t
   | NoValueForRecordField of HString.t
   | IlltypedFieldProjection of tc_type
-  | TupleIndexOutOfBounds of int * tc_type
+  | TupleIndexOutOfBounds of Numeral.t * tc_type
   | IlltypedTupleProjection of tc_type
   | NonConcreteTupleProjection of LA.expr 
   | UnequalIteBranchTypes of tc_type * tc_type
@@ -97,7 +96,6 @@ type error_kind = Unknown of string
   | CallRequiresExplicitAnnotation of HString.t
   | TempOperatorInFuncInterface of NodeId.t 
   | TempOperatorInFuncTypeAscription 
-  | RefinementTypeArgInConstant of HString.t
   | NoIndexAccessInArrayLength of tc_type
   | NestedTypeTemporal of LustreAst.lustre_type
   | NestedTypeNodeCall of LustreAst.lustre_type
@@ -227,6 +225,28 @@ val expand_type_syn_reftype_history :
 
 val infer_type_expr: tc_context -> NI.t option -> LA.expr -> (tc_type * LA.expr * [> warning] list, [> error]) result
 (** Infer type of Lustre expression given a typing context *)
+
+val non_constant_subexpr: tc_context -> LA.expr -> (Lib.position * string) option
+(** The position of the first subexpression of the given expression that a
+    constant expression cannot hold, with a description of it *)
+
+val set_binop_infinite : LA.binary_operator -> bool -> bool -> bool
+(** Whether the result of the set operation (union, intersection or
+    difference) on sets, possibly infinite as the Booleans say, is: a union
+    is finite when both operands are, an intersection when one is, a
+    difference when its left operand is. *)
+
+val reset_finite_risk : unit -> unit
+(** Forget the set and map types and the calls recorded by the type checker
+    for [finite_risk_types]; done before an input is checked. *)
+
+val finite_risk_types : tc_context -> LA.lustre_type list
+(** The set and map types, expanded to base types, whose containers a
+    quantifier may observe to be infinite in the array encoding: those of
+    elements (keys) of an infinite type used in the body of a quantifier,
+    or in a node or function reachable from a call made in one. A
+    counterexample in which none of them occurs only tests the membership
+    of finitely many elements, and holds of finite containers too. *)
 
 val bind_pattern_ty: tc_context -> tc_type -> LA.pattern
   -> (tc_context * LA.pattern, [> error]) result

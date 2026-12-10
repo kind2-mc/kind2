@@ -34,6 +34,12 @@ type error_kind =
   | MatchScrutineeInLocalDecl
   | MatchScrutineeUnsupported
   | TemporalBranchQuantifiedVariable of HString.t
+  | RefinedConstructionBoundVariable of HString.t
+  | RefinedConstructionNotConstant of string
+  | RefinedConstructionUnderLazyGuard
+  | RefinedConstructionTypeParameter
+  | RefinedConstructionNodeVariable
+  | RefinedConstructionUninferredTypeArgs
 
 (* The matches whose scrutinee must be shared, as scrutinee_must_be_shared
    classifies them *)
@@ -67,6 +73,30 @@ let error_message = function
     "Quantified variable '" ^ HString.string_of_hstring id
     ^ "' is not allowed in a branch of a lazy construct that uses a \
        temporal operator"
+  | RefinedConstructionBoundVariable v ->
+    "Bound variable '" ^ HString.string_of_hstring v
+    ^ "' is not allowed in a record or constructor expression whose field \
+       types contain a refinement type"
+  | RefinedConstructionNotConstant what ->
+    "Illegal " ^ what
+    ^ " in a record or constructor expression whose field types contain a \
+       refinement type, where a constant expression is expected"
+  | RefinedConstructionUnderLazyGuard ->
+    "A record or constructor expression whose field types contain a \
+     refinement type is not supported under a lazy guard, where a constant \
+     expression is expected"
+  | RefinedConstructionTypeParameter ->
+    "A record or constructor expression whose field types contain a \
+     refinement type is not supported where its type mentions a type \
+     parameter of a type declaration"
+  | RefinedConstructionNodeVariable ->
+    "A record or constructor expression whose field types contain a \
+     refinement type is not supported where it mentions a variable of the \
+     enclosing node"
+  | RefinedConstructionUninferredTypeArgs ->
+    "A record or constructor expression whose field types contain a \
+     refinement type is not supported where its type arguments are left out \
+     and cannot be inferred"
 
 type error = [
   | `LustreGenNodesError of Lib.position * error_kind
@@ -82,6 +112,41 @@ let deferred_errors: (Lib.position * error_kind) list ref = ref []
    unless type checking rejects it first *)
 let defer_match_refusal pos =
   deferred_errors := (pos, MatchScrutineeUnsupported) :: !deferred_errors
+
+(* Refuse a construction whose obligation has nowhere to go, unless type
+   checking rejects the program first with a message of its own *)
+let defer_construction_refusal pos v =
+  deferred_errors :=
+    (pos, RefinedConstructionBoundVariable (A.original_name v)) :: !deferred_errors
+
+(* Refuse a construction that cannot be the definition of the constant that
+   would carry its obligation. Deferred, so that an enclosing construct with a
+   message of its own (an argument for a constant parameter, say) reports it. *)
+let defer_not_constant_refusal pos what =
+  deferred_errors := (pos, RefinedConstructionNotConstant what) :: !deferred_errors
+
+(* Refuse a construction under a lazy guard: the obligation a constant carries
+   is made at every instant, where the guard holds or not *)
+let defer_lazy_guard_refusal pos =
+  deferred_errors := (pos, RefinedConstructionUnderLazyGuard) :: !deferred_errors
+
+(* Refuse a construction whose type mentions a type parameter of the type
+   declaration it is in: a global constant cannot be polymorphic, and a type
+   declaration has no body to hold a variable *)
+let defer_type_parameter_refusal pos =
+  deferred_errors := (pos, RefinedConstructionTypeParameter) :: !deferred_errors
+
+(* Refuse a construction whose obligation would be carried by a local of the
+   enclosing node: a local is checked over the states that node reaches, and
+   the honest obligation is over every value its variables may take *)
+let defer_node_variable_refusal pos =
+  deferred_errors := (pos, RefinedConstructionNodeVariable) :: !deferred_errors
+
+(* Refuse a construction whose type arguments are left out and which the types
+   of its fields do not determine: the type the obligation is made over is not
+   known. Deferred, since the expression is then one type checking rejects. *)
+let defer_uninferred_ty_args_refusal pos =
+  deferred_errors := (pos, RefinedConstructionUninferredTypeArgs) :: !deferred_errors
 
 let inserted_ascription_infix = ".subtype_"
 
@@ -123,6 +188,18 @@ fun () ->
   i := !i + 1;
   HString.mk_hstring (string_of_int !i ^ "_" ^ GI.match_scrutinee)
 
+(* The name of the constant that holds the obligation of a construction met
+   where an ascription is not allowed. The leading numeric segment keeps it
+   apart from any user-written identifier; source names the declaration the
+   construction comes from, where that declaration becomes a node of its own. *)
+let mk_fresh_const_check: HString.t option -> HString.t =
+fun source ->
+  i := !i + 1;
+  let name = string_of_int !i ^ "_" ^ GI.const_subtype_check in
+  HString.mk_hstring (match source with
+    | None -> name
+    | Some id -> name ^ "_" ^ HString.string_of_hstring id)
+
 let is_user_ascription node_id =
   NI.get_node_type node_id = NI.TypeAscription &&
   let name = NI.get_name node_id |> HString.string_of_hstring in
@@ -163,46 +240,16 @@ fun ctx ids ->
   in
   close Ctx.SI.empty (Ctx.SI.elements ids)
 
-(* Resolve a match arm before the nodes its body needs are generated, returning
-   the arm's pattern, a substitution to apply to its body, and the context the
-   body is processed in.
-
-   The arm's variables are bound to the types of the constructor fields they
-   stand for, as they are when the arm is type checked later; a variable that
-   shadows a global constant is also renamed apart.  Without this a variable
-   whose name is a constant's would be taken for that constant, and a node
-   generated from the arm body would read the constant instead of the field. *)
 (* What this pass could learn about a match scrutinee's type. Illtyped means
    type inference failed in this pass's context, which may lack declarations
    the later pass has; Unknown means inference could not run here at all. *)
 type scrutinee = Known of A.lustre_type | Illtyped | Unknown
 
-let resolve_arm: Ctx.tc_context -> scrutinee -> A.pattern
-  -> Ctx.tc_context * A.pattern * (HString.t * A.expr) list =
+(* The context a match arm's body is processed in, before the nodes its body
+   needs are generated: the arm's variables are bound to the types of the
+   constructor fields they stand for, as they are when the arm is type checked *)
+let resolve_arm: Ctx.tc_context -> scrutinee -> A.pattern -> Ctx.tc_context =
 fun ctx scrut pat ->
-  (* Only a global constant is renamed away: it is in scope everywhere, so it
-     is the one thing a generated node cannot take a parameter for. A binder
-     may not share a constructor's name at all, so none is renamed for that. A
-     variable of the enclosing node keeps its name, which a match block's own
-     shadowing check still reports. *)
-  let is_global_const id =
-    match Ctx.lookup_const ctx id with
-    | Some (_, _, Ctx.Global) -> true
-    | Some (_, _, (Ctx.Input | Ctx.Output | Ctx.Local | Ctx.Ghost)) | None -> false
-  in
-  (* A binder may not share any constructor's name, so the variable patterns
-     that bind are exactly those whose name is not a constructor *)
-  let renamed =
-    AH.pat_bound_vars_with_pos pat
-    |> List.filter (fun (id, _) ->
-         Ctx.lookup_constructor ctx id |> Option.is_none && is_global_const id)
-    |> List.sort_uniq (fun (i, _) (j, _) -> HString.compare i j)
-    |> List.map (fun (id, ipos) -> (id, ipos, AH.fresh_bound_ident id))
-  in
-  let pat =
-    List.fold_left (fun pat (id, _, fresh) -> AH.rename_pat_var id fresh pat)
-      pat renamed
-  in
   (* Fall back on the constructors the pattern itself names when the scrutinee
      cannot supply the field types. The types are then the ones the datatype
      declares, so a polymorphic datatype's remain in terms of its type
@@ -219,35 +266,18 @@ fun ctx scrut pat ->
             match sub_pat with
             | A.VarPat (_, i) ->
               if Ctx.lookup_constructor ctx i |> Option.is_some then ctx
-              else Ctx.add_ty (Ctx.remove_const ctx i) i ty
+              else Ctx.add_ty ctx i ty
             | A.Pat _ -> bind_from_pattern ctx sub_pat
           ) ctx field_tys sub_pats
   in
   (* The scrutinee's type gives the field types instantiated, so it is preferred
      wherever it is available *)
-  let ctx, rejected =
-    match scrut with
-    | Known scrut_ty ->
-      (match Chk.bind_pattern_ty ctx scrut_ty pat with
-      | Ok (ctx, _) -> ctx, false
-      | Error _ -> bind_from_pattern ctx pat, true)
-    | Illtyped -> bind_from_pattern ctx pat, true
-    | Unknown -> bind_from_pattern ctx pat, false
-  in
-  (* A binder of a pattern the later pass rejects keeps its own name if nothing
-     could type it: renaming it apart would leave the abstractions below unable
-     to stand in for an arm body that mentions it, and the program is reported as
-     an error either way. The rename is kept when the scrutinee's type is merely
-     unknown, since the program may well be sound and reading the shadowed
-     constant would prove the wrong thing. *)
-  let pat, subst =
-    List.fold_left (fun (pat, subst) (id, ipos, fresh) ->
-      if rejected && Ctx.lookup_ty ctx fresh |> Option.is_none then
-        (AH.rename_pat_var fresh id pat, subst)
-      else (pat, (id, A.Ident (ipos, fresh)) :: subst)
-    ) (pat, []) renamed
-  in
-  (ctx, pat, subst)
+  match scrut with
+  | Known scrut_ty ->
+    (match Chk.bind_pattern_ty ctx scrut_ty pat with
+    | Ok (ctx, _) -> ctx
+    | Error _ -> bind_from_pattern ctx pat)
+  | Illtyped | Unknown -> bind_from_pattern ctx pat
 
 (* What can be learnt about a match scrutinee's type before the nodes its own
    subexpressions need are generated. *)
@@ -434,6 +464,12 @@ let scrutinee_must_be_shared ctx e =
    analysis does not look there, so a node generated for it is taken as top level. *)
 let in_local_decl: bool ref = ref false
 
+(* The type parameters of each node and the types of its parameters, as its
+   declaration writes them. The typing context keeps the latter without the
+   refinements that yield the obligations of the arguments, so they are read
+   from the declarations. *)
+let param_tys: (HString.t list * A.lustre_type list) NI.Map.t ref = ref NI.Map.empty
+
 (* Run a function with the types of a node's local declarations in scope *)
 let with_local_decls f =
   let saved = !in_local_decl in
@@ -477,8 +513,8 @@ fun ?(inserted = false) ctx node_name pos e ty ->
 (* The type of a record or constructor expression e of type name, when the
    types of its fields, instantiated with the type arguments, contain a refinement.
    e must not contain generated calls, as their nodes are not in the context yet. *)
-let refined_construction_type: Ctx.tc_context -> NI.t -> A.expr -> A.ident -> A.lustre_type list -> A.lustre_type list -> A.lustre_type option =
-fun ctx node_name e name ty_args field_tys ->
+let refined_construction_type: Ctx.tc_context -> NI.t option -> A.expr -> A.ident -> A.lustre_type list -> A.lustre_type list -> A.lustre_type option =
+fun ctx nname e name ty_args field_tys ->
   let pos = AH.pos_of_expr e in
   let ty_vars = Ctx.lookup_ty_ty_vars ctx name |> Option.value ~default:[] in
   let field_tys = match ty_args with
@@ -496,51 +532,527 @@ fun ctx node_name e name ty_args field_tys ->
     else match ty_args, ty_vars with
     | _ :: _, _ | [], [] -> Some (A.UserType (pos, ty_args, name))
     | [], _ :: _ ->
-      (* The type arguments are inferred from the fields. If inference is not
-         possible here (e.g. a field mentions a contract ghost variable), the
-         expression is left unchecked. *)
-      match Chk.infer_type_expr ctx (Some node_name) e with
+      (* The type arguments left out are inferred from the fields, which is
+         what type checking does with them. A construction of either form
+         comes back as it went in, so only a failure is left over, and the
+         construction is refused rather than left unchecked. *)
+      match Chk.infer_type_expr ctx nname e with
       | Ok (_, A.RecordExpr (_, _, inferred, _), _) -> Some (A.UserType (pos, inferred, name))
       | Ok (ty, A.ADTTerm _, _) -> Some ty
-      | Ok _ | Error _ -> None
+      | Ok _ | Error _ -> defer_uninferred_ty_args_refusal pos; None
+
+(* What carries the obligation of one construction: a constant where its value
+   is constant, a variable defined by an equation where it is not *)
+type carrier = Constant | Variable
+
+(* The constructions met where an ascription is not allowed, each with what
+   carries its obligation and the type whose refinement must be checked on its
+   field values. Collected while a declaration is desugared and drained by the
+   caller, which knows the scope the carriers belong to. *)
+let hoisted_carriers: (carrier * Lib.position * A.expr * A.lustre_type) list ref = ref []
+
+(* One construction is reached more than once when the type it occurs in is
+   desugared again (for a generated node's own signature, or for the body of
+   the node whose signature holds it), so one obligation is kept per position
+   and type. Two obligations at one position whose types differ are different
+   checks, and both are kept. *)
+let dedup_hoisted hoisted =
+  List.fold_left (fun acc ((_, pos, _, ty) as h) ->
+    if List.exists (fun (_, p, _, t) -> Lib.equal_pos p pos && t = ty) acc then acc
+    else acc @ [h]
+  ) [] hoisted
+
+(* Run the given function and return, besides its result, the constants it
+   hoisted. The caller deduplicates, where it combines the lists of the scopes
+   it drains. *)
+let collecting_hoisted f =
+  let saved = !hoisted_carriers in
+  hoisted_carriers := [];
+  let drain () =
+    let hoisted = List.rev !hoisted_carriers in
+    hoisted_carriers := saved;
+    hoisted
+  in
+  match f () with
+  | r -> let hoisted = drain () in (r, hoisted)
+  | exception e -> ignore (drain ()); raise e
+
+(* Record that the obligation of the construction e of type ty is to be carried
+   by a fresh declaration. The declaration mentions both e and ty, so a variable
+   bound inside either refuses the construction. A constant carries the
+   obligation where the value is constant; where it is not, which a measure and
+   a refinement predicate allow, a variable defined by an equation does, and
+   variable_ok says whether the scope being desugared has somewhere to put one. *)
+let hoist_construction ~binders ~guarded ~variable_ok ctx e ty =
+  let vars =
+    Ctx.SI.union
+      (AH.vars_without_node_call_ids e)
+      (AH.vars_of_type (Ctx.expand_type_syn ctx ty))
+    |> Ctx.SI.elements |> node_arguments ctx
+  in
+  match List.find_opt (fun v -> Ctx.SI.mem v binders) vars with
+  | Some v -> defer_construction_refusal (AH.pos_of_expr e) v
+  | None ->
+    let hoist carrier =
+      hoisted_carriers := (carrier, AH.pos_of_expr e, e, ty) :: !hoisted_carriers
+    in
+    if List.for_all (fun v -> Option.is_some (Ctx.lookup_const ctx v)) vars then
+      match Chk.non_constant_subexpr ctx e with
+      | Some (pos, what) -> defer_not_constant_refusal pos what
+      | None ->
+        if guarded then defer_lazy_guard_refusal (AH.pos_of_expr e)
+        else hoist Constant
+    else if not variable_ok then ()
+    else if guarded then defer_lazy_guard_refusal (AH.pos_of_expr e)
+    else hoist Variable
+
+(* The declaration of the constant that carries one hoisted obligation. Its
+   position is the construction's, so the obligation is reported there. *)
+let const_check_decl ?source (pos, e, ty) =
+  A.TypedConst (pos, mk_fresh_const_check source, e, ty)
+
+(* The declaration of the ghost variable that carries one hoisted obligation
+   whose value is not constant. Its definition is made where it is declared,
+   after the contract is desugared, so the construction in it takes no
+   ascription and the declared type is the only obligation. *)
+let var_check_decl pos ty = (pos, mk_fresh_const_check None, ty)
+
+(* A type with its synonyms expanded and the refinements wrapping it removed *)
+let rec base_ty ctx ty = match Ctx.expand_type_syn ctx ty with
+  | A.RefinementType (_, (_, _, ty), _) -> base_ty ctx ty
+  | ty -> ty
+
+(* Whether an obligation of ty1 makes the same demands on a value as one of
+   ty2: the refinements wrapping a type are checked over the whole value, so
+   they cover what a refinement over its base covers *)
+let same_obligations ctx ty1 ty2 =
+  match AH.syn_type_equal None (base_ty ctx ty1) (base_ty ctx ty2) with
+  | Ok equal -> equal
+  | Error () -> false
+
+(* The record or constructor expression e is, when the name it constructs
+   resolves: the expression the type arguments left out are inferred from, the
+   name of the type whose field refinements must be checked, its type arguments
+   as written, and its field types. A call without type arguments to a
+   constructor's name is a constructor application, before type checking
+   resolves it. *)
+let construction_parts ctx e =
+  match e with
+  | A.RecordExpr (_, name, ty_args, _) -> (
+    match Ctx.lookup_ty_syn ctx name [] with
+    | Some (A.RecordType (_, _, fields)) ->
+      Some (e, name, ty_args, List.map (fun (_, _, ty) -> ty) fields)
+    | Some _ | None -> None
+  )
+  | A.ADTTerm (_, ty_args, ctor, _) -> (
+    match Ctx.lookup_constructor ctx ctor with
+    | Some (name, field_tys) -> Some (e, name, ty_args, field_tys)
+    | None -> None
+  )
+  | A.Call (pos, [], id, args) -> (
+    match Ctx.lookup_constructor ctx (NI.get_name id) with
+    | Some (name, field_tys) ->
+      Some (A.ADTTerm (pos, [], NI.get_name id, args), name, [], field_tys)
+    | None -> None
+  )
+  | A.Call (_, _ :: _, _, _)
+  | A.Ident _ | ModeRef _ | Const _ | Last _ | EmptyMap _ | EmptySet _
+  | AbstractSymConst _ | FieldProject _ | UnaryOp _ | ConvOp _ | Extract _
+  | Pre _ | ADTTester _ | BinaryOp _ | CompOp _ | Arrow _ | Fby _ | Restart _
+  | ArrayConstr _ | IndexAccess _ | TernaryOp _ | AnyOp _ | ChooseOp _
+  | TypeAscription _ | GroupExpr _ | StructUpdate _ | Quantifier _
+  | ArrayComprehension _ | RestartEvery _ | Match _ -> None
+
+(* Where the value of a subexpression goes in the value of the expression
+   holding it *)
+type covered_position =
+  | Field of HString.t      (* a field of a record *)
+  | Arg of HString.t * int  (* an argument of a constructor *)
+  | Component of int        (* a component of a tuple *)
+  | Element                 (* an element of an array, a set or a map *)
+  | Same                    (* the whole value, as a set union keeps it *)
+
+(* The declared type of a position whose value becomes part of a value of ty.
+   An obligation of ty is made over the whole value, so it covers a
+   construction there as well. None where ty holds no such position, or where
+   a type that drops the refinements of the value covers it. *)
+let covered_ty ctx ty position =
+  match base_ty ctx ty, position with
+  | A.RecordType (_, _, tis), Field f ->
+    List.find_opt (fun (_, g, _) -> HString.equal f g) tis
+    |> Option.map (fun (_, _, ty) -> ty)
+  | ADT (_, _, ctors), Arg (ctor, i) ->
+    List.find_opt (fun (c, _) -> HString.equal c ctor) ctors
+    |> Option.map snd
+    |> Fun.flip Option.bind (fun flds -> List.nth_opt flds i)
+    |> Option.map snd
+  | TupleType (_, tys), Component i -> List.nth_opt tys i
+  | (ArrayType (_, (ty, _)) | Set (_, _, ty) | Map (_, _, _, ty)), Element -> Some ty
+  | Set _, Same -> Some ty
+  | _, _ -> None
+
+(* A component that an update replaces, and that is then no part of the value
+   the update makes. Two indices are told apart only when both are constant. *)
+type updated_component =
+  | AtIndex of int option
+  | AtField of HString.t
+
+(* Whether one of the components the updates met so far replace may be this one *)
+let replaced dead c =
+  List.exists (fun d -> match c, d with
+    | AtIndex (Some i), AtIndex (Some j) -> i = j
+    | AtIndex _, AtIndex _ -> true
+    | AtField f, AtField g -> HString.equal f g
+    | AtIndex _, AtField _ | AtField _, AtIndex _ -> false
+  ) dead
+
+(* The value of an integer literal that fits in an int *)
+let const_int_value e =
+  Option.bind (AH.get_const_num_value e) (fun n ->
+    try Some (Numeral.to_int n) with Failure _ -> None)
+
+(* The component an update of a value of type ty writes, and the position its
+   new value takes in that value. An identifier index names a field when the
+   value is a record, and a key or an index otherwise; a component of a tuple
+   has a type of its own, so an index must be known to reach it. None where no
+   single component is named, as for a set insertion. *)
+let updated_at ctx ty idx =
+  let at_index k =
+    let n = const_int_value k in
+    match base_ty ctx ty, n with
+    | A.TupleType _, Some i -> Some (AtIndex n, Component i)
+    | A.TupleType _, None -> None
+    | _, _ -> Some (AtIndex n, Element)
+  in
+  match idx with
+  | A.Label (_, f) -> Some (AtField f, Field f)
+  | Index (_, k, _) | MapIndex (_, k) -> at_index k
+  | GenericIndex (_, k) -> (
+    match base_ty ctx ty, k with
+    | A.RecordType _, A.Ident (_, f) -> Some (AtField f, Field f)
+    | _, _ -> at_index k
+  )
+  | SetIndex _ -> None
+
+(* The positions of the constructions in e whose obligation an obligation of
+   the type ty already makes: e is the whole value a declaration of type ty
+   covers, and each step goes to a position whose value becomes part of that
+   value. Taking a value apart, or replacing the part a position names, stops
+   the descent. *)
+let rec covered_constructions ctx nname ty e =
+  let under position e = match covered_ty ctx ty position with
+    | Some ty -> covered_constructions ctx nname ty e
+    | None -> []
+  in
+  (* A construction demanding what an obligation of ty demands needs no
+     obligation of its own, and neither do the values of its fields *)
+  let construction positions =
+    match construction_parts ctx e with
+    | Some (orig, name, ty_args, field_tys) -> (
+      match refined_construction_type ctx nname orig name ty_args field_tys with
+      | Some cty when same_obligations ctx ty cty ->
+        AH.pos_of_expr e :: List.concat_map (fun (p, fe) -> under p fe) positions
+      | Some _ | None -> []
+    )
+    | None -> []
+  in
+  match e with
+  | A.RecordExpr (_, _, _, flds) ->
+    construction (List.map (fun (f, fe) -> Field f, fe) flds)
+  | ADTTerm (_, _, ctor, args) ->
+    construction (List.mapi (fun i a -> Arg (ctor, i), a) args)
+  | Call (_, _, id, args) ->
+    construction (List.mapi (fun i a -> Arg (NI.get_name id, i), a) args)
+  | GroupExpr (_, ArrayExpr, es) -> List.concat_map (under Element) es
+  | GroupExpr (_, TupleExpr, es) ->
+    List.concat (List.mapi (fun i e -> under (Component i) e) es)
+  (* Every element of the array is a copy of the value, so an obligation of ty
+     covers it; an empty array holds none of it *)
+  | ArrayConstr (_, e, len) -> (
+    match const_int_value len with
+    | Some n when n > 0 -> under Element e
+    | Some _ | None -> []
+  )
+  | BinaryOp (_, Plus, e1, e2) -> under Same e1 @ under Same e2
+  | StructUpdate (_, e1, idx, e2) -> (
+    match idx, e2 with
+    (* An insertion replaces nothing, so the whole set it extends is kept *)
+    | [A.SetIndex (_, el)], None -> under Same e1 @ under Element el
+    | [idx], Some v -> (
+      match updated_at ctx ty idx with
+      | Some (c, position) ->
+        under position v @ covered_in_collection ctx nname ty [c] e1
+      | None -> []
+    )
+    | _, _ -> []
+  )
+  | BinaryOp _ | GroupExpr (_, ExprList, _)
+  | Ident _ | ModeRef _ | Const _ | Last _ | EmptyMap _ | EmptySet _
+  | AbstractSymConst _ | FieldProject _ | UnaryOp _ | ConvOp _ | Extract _
+  | Pre _ | ADTTester _ | CompOp _ | Arrow _ | Fby _ | Restart _
+  | IndexAccess _ | TernaryOp _ | AnyOp _ | ChooseOp _ | TypeAscription _
+  | Quantifier _ | ArrayComprehension _ | RestartEvery _ | Match _ -> []
+
+(* The positions of the constructions in the collection that an update of type
+   ty extends: every component of it is part of the value the update makes,
+   but the ones the updates in dead replace, which keep an obligation of their
+   own. The collection itself is no such value, one of its components being
+   replaced, so its own position is not covered. *)
+and covered_in_collection ctx nname ty dead e =
+  let kept c position e =
+    if replaced dead c then []
+    else
+      match covered_ty ctx ty position with
+      | Some ty -> covered_constructions ctx nname ty e
+      | None -> []
+  in
+  match e with
+  | A.GroupExpr (_, ArrayExpr, es) ->
+    List.concat (List.mapi (fun i el -> kept (AtIndex (Some i)) Element el) es)
+  | GroupExpr (_, TupleExpr, es) ->
+    List.concat (List.mapi (fun i el -> kept (AtIndex (Some i)) (Component i) el) es)
+  | RecordExpr (_, _, _, flds) ->
+    List.concat_map (fun (f, fe) -> kept (AtField f) (Field f) fe) flds
+  | StructUpdate (_, e1, idx, e2) -> (
+    match idx, e2 with
+    | [idx], Some v -> (
+      match updated_at ctx ty idx with
+      | Some (c, position) ->
+        kept c position v @ covered_in_collection ctx nname ty (c :: dead) e1
+      | None -> []
+    )
+    | _, _ -> []
+  )
+  | GroupExpr (_, ExprList, _) | ADTTerm _ | Call _ | BinaryOp _
+  | Ident _ | ModeRef _ | Const _ | Last _ | EmptyMap _ | EmptySet _
+  | AbstractSymConst _ | FieldProject _ | UnaryOp _ | ConvOp _ | Extract _
+  | Pre _ | ADTTester _ | CompOp _ | Arrow _ | Fby _ | Restart _
+  | ArrayConstr _ | IndexAccess _ | TernaryOp _ | AnyOp _ | ChooseOp _
+  | TypeAscription _ | Quantifier _ | ArrayComprehension _ | RestartEvery _
+  | Match _ -> []
+
+(* Record that the obligation of a construction met where an ascription is not
+   allowed is to be carried by a fresh constant, unless an obligation of a type
+   a declaration covers it with already makes the same demands. Shared by the
+   node and the global walks, which must agree on what is checked and refused. *)
+let hoist_refined_construction ?(covered = []) ~binders ~guarded ~variable_ok ctx nname orig e name ty_args field_tys =
+  let pos = AH.pos_of_expr e in
+  if List.exists (Lib.equal_pos pos) covered then ()
+  else
+    match refined_construction_type ctx nname orig name ty_args field_tys with
+    | Some ty -> hoist_construction ~binders ~guarded ~variable_ok ctx e ty
+    | None -> ()
 
 (* Wrap a record or constructor expression in an inserted ascription to its
    type when its field types contain a refinement, so that the refinement is
-   checked on the field values. The generated node takes the variables of the
-   type as arguments, so a type mentioning a locally bound variable (or one
-   whose type is unknown here) is left unchecked. *)
-let ascribe_construction ~insert ~bound ctx node_name orig e name ty_args field_tys gen_nodes =
-  match refined_construction_type ctx node_name orig name ty_args field_tys with
-  | Some ty when insert ->
-    let ty_vars = AH.vars_of_type (Ctx.expand_type_syn ctx ty) in
-    let unknown = node_arguments ctx (Ctx.SI.elements ty_vars) |> List.exists (fun v ->
-      Ctx.SI.mem v bound || Option.is_none (Ctx.lookup_ty ctx v))
-    in
-    if unknown then e, gen_nodes
-    else
-      let call, decl =
-        mk_type_ascription ~inserted:true ctx node_name (AH.pos_of_expr e) e ty
+   checked on the field values. Where an ascription is not allowed (a constant
+   expression is expected), the obligation is carried by a fresh constant of
+   that type instead. The generated node takes the variables of the type as
+   arguments, so a type mentioning a quantified or index variable (or a
+   variable whose type is unknown here) takes no ascription. *)
+let ascribe_construction ?covered ~insert ~bound ~binders ~guarded ctx node_name orig e name ty_args field_tys gen_nodes =
+  if not insert then (
+    (* A node or a contract has somewhere to put the equation of a variable *)
+    hoist_refined_construction ?covered ~binders ~guarded ~variable_ok:true
+      ctx (Some node_name) orig e name ty_args field_tys;
+    e, gen_nodes
+  )
+  else
+    match refined_construction_type ctx (Some node_name) orig name ty_args field_tys with
+    | Some ty ->
+      let ty_vars = AH.vars_of_type (Ctx.expand_type_syn ctx ty) in
+      let unknown = node_arguments ctx (Ctx.SI.elements ty_vars) |> List.exists (fun v ->
+        Ctx.SI.mem v bound || Option.is_none (Ctx.lookup_ty ctx v))
       in
-      call, decl :: gen_nodes
-  | Some _ | None -> e, gen_nodes
+      if unknown then e, gen_nodes
+      else
+        let call, decl =
+          mk_type_ascription ~inserted:true ctx node_name (AH.pos_of_expr e) e ty
+        in
+        call, decl :: gen_nodes
+    | None -> e, gen_nodes
 
-let rec desugar_type: Ctx.tc_context -> NI.t -> NI.t list -> A.lustre_type -> A.lustre_type * A.declaration list =
-fun ctx node_name fun_ids ty -> 
-  let r = desugar_type ctx node_name fun_ids in 
+(* Every subexpression of a constant expression is constant, so none of its
+   constructions can be ascribed: each has its obligation hoisted. The binders
+   met on the way are recorded, since a construction mentioning one is refused. *)
+let rec hoist_in_const_expr: ?bound:Ctx.SI.t -> ?covered:Lib.position list -> ?guarded:bool -> Ctx.tc_context -> NI.t option -> A.expr -> unit =
+fun ?(bound = Ctx.SI.empty) ?(covered = []) ?(guarded = false) ctx nname e ->
+  let r = hoist_in_const_expr ~bound ~covered ~guarded ctx nname in
+  (* Under a lazy guard, where the obligation of a constant would be made even
+     where the guard does not hold *)
+  let r_guarded = hoist_in_const_expr ~bound ~covered ~guarded:true ctx nname in
+  let r_ty = hoist_in_const_type ~bound ctx nname in
+  (* A binder shadows a constant of the same name, which is why it is removed
+     from the context as well as recorded *)
+  let under_binders ?(guarded = guarded) ids body =
+    hoist_in_const_expr ~bound:(Ctx.SI.union bound (Ctx.SI.of_list ids)) ~covered
+      ~guarded
+      (List.fold_left (fun ctx id -> Ctx.remove_const ctx id) ctx ids) nname body
+  in
+  let construction () =
+    match construction_parts ctx e with
+    | Some (orig, name, ty_args, field_tys) ->
+      (* A constant definition and a global type declaration have nowhere to
+         put the equation of a variable, and need none: their constructions
+         are constant expressions *)
+      hoist_refined_construction ~covered ~binders:bound ~guarded
+        ~variable_ok:false ctx nname orig e name ty_args field_tys
+    | None -> ()
+  in
+  match e with
+  | A.RecordExpr (_, _, ty_args, flds) ->
+    construction ();
+    List.iter r_ty ty_args; List.iter (fun (_, e) -> r e) flds
+  | ADTTerm (_, ty_args, _, args) ->
+    construction ();
+    List.iter r_ty ty_args; List.iter r args
+  | Call (_, ty_args, _, args) ->
+    construction ();
+    List.iter r_ty ty_args; List.iter r args
+  | Ident _ | ModeRef _ | Const _ | Last _
+  | EmptyMap (_, None) | EmptySet (_, None) -> ()
+  | EmptyMap (_, Some (kt, vt)) -> r_ty kt; r_ty vt
+  | EmptySet (_, Some ty) | AbstractSymConst (_, ty) -> r_ty ty
+  | FieldProject (_, e, _, _) | UnaryOp (_, _, e) | ConvOp (_, _, e)
+  | Extract (_, e, _, _) | Pre (_, e) | ADTTester (_, e, _) -> r e
+  (* The right operand of a lazy Boolean operator and the branches of a
+     when-then-else are evaluated only where the guard says so *)
+  | BinaryOp (_, (AndThen | OrElse | LazyImpl), e1, e2) -> r e1; r_guarded e2
+  | TernaryOp (_, LazyIte, e1, e2, e3) -> r e1; r_guarded e2; r_guarded e3
+  | BinaryOp (_, _, e1, e2) | CompOp (_, _, e1, e2) | Arrow (_, e1, e2)
+  | Fby (_, e1, e2) | Restart (_, e1, e2) | ArrayConstr (_, e1, e2)
+  | IndexAccess (_, e1, e2, _) -> r e1; r e2
+  | TernaryOp (_, _, e1, e2, e3) -> r e1; r e2; r e3
+  | AnyOp (_, (_, id, ty), e) | ChooseOp (_, (_, id, ty), e) ->
+    r_ty ty; under_binders [id] e
+  | TypeAscription (_, e, ty) -> r_ty ty; r e
+  | GroupExpr (_, _, es) -> List.iter r es
+  | StructUpdate (_, e1, idx, e2) ->
+    r e1;
+    List.iter (function
+      | A.Label _ -> ()
+      | A.Index (_, e, _) | A.MapIndex (_, e) | A.SetIndex (_, e)
+      | A.GenericIndex (_, e) -> r e) idx;
+    Option.iter r e2
+  | Quantifier (_, _, tis, e) ->
+    List.iter (fun (_, _, ty) -> r_ty ty) tis;
+    under_binders (List.map (fun (_, id, _) -> id) tis) e
+  | ArrayComprehension (_, bs, e) ->
+    List.iter (fun (_, _, n) -> r n) bs;
+    under_binders (List.map (fun (_, id, _) -> id) bs) e
+  | RestartEvery (_, _, es, e) -> List.iter r es; r e
+  | Match (_, e, arms, ty_opt) ->
+    r e; Option.iter r_ty ty_opt;
+    (* An arm is evaluated only where the scrutinee matches its pattern *)
+    List.iter (fun (pat, arm_e) ->
+      under_binders ~guarded:true
+        (AH.pat_bound_vars_with_pos pat |> List.map fst) arm_e
+    ) arms
+
+(* An array's length is a constant expression; a refinement's predicate is not,
+   but takes no ascription either. A type synonym is not followed, its own
+   declaration is visited. *)
+and hoist_in_const_type: ?bound:Ctx.SI.t -> Ctx.tc_context -> NI.t option -> A.lustre_type -> unit =
+fun ?(bound = Ctx.SI.empty) ctx nname ty ->
+  let r = hoist_in_const_type ~bound ctx nname in
+  match ty with
+  | A.Bool _ | Int _ | Real _ | SBitVector _ | UBitVector _
+  | AbstractType _ | EnumType _ | History _ -> ()
+  | UserType (_, ty_args, _) -> List.iter r ty_args
+  | TupleType (_, tys) | GroupType (_, tys) -> List.iter r tys
+  | RecordType (_, _, tis) -> List.iter (fun (_, _, ty) -> r ty) tis
+  | ArrayType (_, (ty, len)) -> r ty; hoist_in_const_expr ~bound ctx nname len
+  | TArr (_, ty1, ty2) | Map (_, _, ty1, ty2) -> r ty1; r ty2
+  | Set (_, _, ty) -> r ty
+  | RefinementType (_, (_, id, ty), e) ->
+    r ty;
+    hoist_in_const_expr ~bound:(Ctx.SI.add id bound) (Ctx.remove_const ctx id) nname e
+  | ADT (_, _, ctors) ->
+    List.iter (fun (_, flds) -> List.iter (fun (_, ty) -> r ty) flds) ctors
+
+let union_all = List.fold_left Ctx.SI.union Ctx.SI.empty
+
+(* The type names a type mentions as written, type arguments and the types in
+   the expressions it holds included. A synonym is not followed: what matters
+   is the names a declaration of this type spells out, which must be in scope
+   where the declaration goes. *)
+let rec ty_names_of_type ty =
+  let r = ty_names_of_type in
+  match ty with
+  | A.UserType (_, ty_args, id) -> Ctx.SI.add id (union_all (List.map r ty_args))
+  | AbstractType (_, id) -> Ctx.SI.singleton id
+  | Bool _ | Int _ | Real _ | SBitVector _ | UBitVector _
+  | EnumType _ | History _ -> Ctx.SI.empty
+  | TupleType (_, tys) | GroupType (_, tys) -> union_all (List.map r tys)
+  | RecordType (_, _, tis) -> union_all (List.map (fun (_, _, ty) -> r ty) tis)
+  | ArrayType (_, (ty, len)) -> Ctx.SI.union (r ty) (ty_names_of_expr len)
+  | TArr (_, ty1, ty2) | Map (_, _, ty1, ty2) -> Ctx.SI.union (r ty1) (r ty2)
+  | Set (_, _, ty) -> r ty
+  | RefinementType (_, (_, _, ty), e) -> Ctx.SI.union (r ty) (ty_names_of_expr e)
+  | ADT (_, _, ctors) ->
+    union_all (List.map (fun (_, flds) ->
+      union_all (List.map (fun (_, ty) -> r ty) flds)) ctors)
+
+(* The type names an expression mentions, through the type arguments of its
+   constructions and calls and the types annotating it *)
+and ty_names_of_expr e =
+  let r = ty_names_of_expr in
+  let r_ty = ty_names_of_type in
+  match e with
+  | A.Ident _ | ModeRef _ | Const _ | Last _
+  | EmptyMap (_, None) | EmptySet (_, None) -> Ctx.SI.empty
+  | EmptyMap (_, Some (kt, vt)) -> Ctx.SI.union (r_ty kt) (r_ty vt)
+  | EmptySet (_, Some ty) | AbstractSymConst (_, ty) -> r_ty ty
+  | FieldProject (_, e, _, proj) -> (
+    match proj with
+    | A.Unresolved | RecordField -> r e
+    | Selector (_, ty, _) -> Ctx.SI.union (r_ty ty) (r e)
+  )
+  | UnaryOp (_, _, e) | ConvOp (_, _, e)
+  | Extract (_, e, _, _) | Pre (_, e) | ADTTester (_, e, _) -> r e
+  | BinaryOp (_, _, e1, e2) | CompOp (_, _, e1, e2) | Arrow (_, e1, e2)
+  | Fby (_, e1, e2) | Restart (_, e1, e2) | ArrayConstr (_, e1, e2)
+  | IndexAccess (_, e1, e2, _) -> Ctx.SI.union (r e1) (r e2)
+  | TernaryOp (_, _, e1, e2, e3) -> union_all [r e1; r e2; r e3]
+  | AnyOp (_, (_, _, ty), e) | ChooseOp (_, (_, _, ty), e)
+  | TypeAscription (_, e, ty) -> Ctx.SI.union (r_ty ty) (r e)
+  | GroupExpr (_, _, es) -> union_all (List.map r es)
+  | StructUpdate (_, e1, idx, e2) ->
+    union_all (r e1 :: Option.fold ~none:Ctx.SI.empty ~some:r e2
+      :: List.map (function
+        | A.Label _ -> Ctx.SI.empty
+        | A.Index (_, e, _) | A.MapIndex (_, e) | A.SetIndex (_, e)
+        | A.GenericIndex (_, e) -> r e) idx)
+  | Quantifier (_, _, tis, e) ->
+    union_all (r e :: List.map (fun (_, _, ty) -> r_ty ty) tis)
+  | ArrayComprehension (_, bs, e) ->
+    union_all (r e :: List.map (fun (_, _, n) -> r n) bs)
+  | RestartEvery (_, _, es, e) -> union_all (r e :: List.map r es)
+  | RecordExpr (_, _, ty_args, flds) ->
+    union_all (List.map r_ty ty_args @ List.map (fun (_, e) -> r e) flds)
+  | ADTTerm (_, ty_args, _, args) | Call (_, ty_args, _, args) ->
+    union_all (List.map r_ty ty_args @ List.map r args)
+  | Match (_, e, arms, ty_opt) ->
+    union_all (r e :: Option.fold ~none:Ctx.SI.empty ~some:r_ty ty_opt
+      :: List.map (fun (_, arm_e) -> r arm_e) arms)
+
+let rec desugar_type: ?bound:Ctx.SI.t -> Ctx.tc_context -> NI.t -> NI.t list -> A.lustre_type -> A.lustre_type * A.declaration list =
+fun ?(bound = Ctx.SI.empty) ctx node_name fun_ids ty -> 
+  let r = desugar_type ~bound ctx node_name fun_ids in 
   match ty with 
   | Int _ | Bool _ | Real _ | SBitVector _ | UBitVector _ 
   | EnumType _ | AbstractType _ 
   | UserType _ | History _ -> ty, [] 
-  | Map (p, kt, vt) -> 
+  | Map (p, inf, kt, vt) -> 
     let kt, gen_nodes1 = r kt in 
     let vt, gen_nodes2 = r vt in
-    Map (p, kt, vt), gen_nodes1 @ gen_nodes2
-  | Set (p, ty) ->
+    Map (p, inf, kt, vt), gen_nodes1 @ gen_nodes2
+  | Set (p, inf, ty) ->
     let ty, gen_nodes = r ty in
-    Set (p, ty), gen_nodes  
+    Set (p, inf, ty), gen_nodes  
   | ArrayType (p, (ty, len)) ->
     let ty, gen_nodes1 = r ty in
-    let len, gen_nodes2 = desugar_expr ~insert:false ctx node_name fun_ids len in
+    let len, gen_nodes2 = desugar_expr ~insert:false ~bound ctx node_name fun_ids len in
     ArrayType (p, (ty, len)), gen_nodes1 @ gen_nodes2
   | TArr (p, ty1, ty2) ->
     let ty1, gen_nodes1 = r ty1 in
@@ -560,8 +1072,8 @@ fun ctx node_name fun_ids ty ->
     (* The binder is in scope in the predicate, so the nodes the predicate needs
        are generated in a context that holds it *)
     let e, gen_nodes2 =
-      desugar_expr ~insert:false (Ctx.add_ty (Ctx.remove_const ctx id) id ty)
-        node_name fun_ids e
+      desugar_expr ~insert:false ~bound:(Ctx.SI.add id bound)
+        (Ctx.add_ty (Ctx.remove_const ctx id) id ty) node_name fun_ids e
     in
     RefinementType (p1, (p2, id, ty), e), gen_nodes1 @ gen_nodes2
   | ADT (p, name, constructors) ->
@@ -580,49 +1092,76 @@ fun ctx node_name fun_ids ty ->
    index those bound by an array comprehension and not shadowed, and varying
    the other ones, bound by a pattern or by 'any' or 'choose', and not
    shadowed. *)
-and desugar_expr: ?insert:bool -> ?bound:Ctx.SI.t -> ?quant:Ctx.SI.t -> ?index:Ctx.SI.t -> ?varying:Ctx.SI.t -> ?const_pos:bool list -> Ctx.tc_context -> NI.t -> NI.t list -> A.expr -> A.expr * A.declaration list =
-fun ?(insert = true) ?(bound = Ctx.SI.empty) ?(quant = Ctx.SI.empty) ?(index = Ctx.SI.empty) ?(varying = Ctx.SI.empty) ?const_pos ctx node_name fun_ids expr -> 
+and desugar_expr: ?insert:bool -> ?bound:Ctx.SI.t -> ?quant:Ctx.SI.t -> ?index:Ctx.SI.t -> ?varying:Ctx.SI.t -> ?const_pos:bool list -> ?covered:Lib.position list -> ?guarded:bool -> Ctx.tc_context -> NI.t -> NI.t list -> A.expr -> A.expr * A.declaration list =
+fun ?(insert = true) ?(bound = Ctx.SI.empty) ?(quant = Ctx.SI.empty) ?(index = Ctx.SI.empty) ?(varying = Ctx.SI.empty) ?const_pos ?(covered = []) ?(guarded = false) ctx node_name fun_ids expr -> 
   (* const_pos flags the values of the expression that must be constant. Each
      is passed to the sub-expression giving it; shared ones are constant if any is. *)
   let split_insert = insert in
-  let rec_split = desugar_expr ~insert:split_insert ~bound ~quant ~index ~varying ?const_pos ctx node_name fun_ids in
+  let rec_split = desugar_expr ~insert:split_insert ~bound ~quant ~index ~varying ?const_pos ~covered ~guarded ctx node_name fun_ids in
   let insert = match const_pos with
     | Some flags -> insert && not (List.exists Fun.id flags)
     | None -> insert
   in
-  let rec_call = desugar_expr ~insert ~bound ~quant ~index ~varying ctx node_name fun_ids in
+  let rec_call = desugar_expr ~insert ~bound ~quant ~index ~varying ~covered ~guarded ctx node_name fun_ids in
+  (* The operands a lazy guard decides the evaluation of *)
+  let rec_guarded = desugar_expr ~insert ~bound ~quant ~index ~varying ~covered ~guarded:true ctx node_name fun_ids in
+  let rec_split_guarded = desugar_expr ~insert:split_insert ~bound ~quant ~index ~varying ?const_pos ~covered ~guarded:true ctx node_name fun_ids in
   (* Expressions whose arities do not match the flags (as in an ill-typed
      program, rejected later) are treated as constant *)
-  let desugar_split ~insert es flags =
-    let slices = match Ctx.split_by_arity ctx es flags with
+  (* Each item says of one value the expressions give whether it must be
+     constant, and the declared type of the parameter it is an argument for *)
+  let desugar_split ~insert es items =
+    let slices = match Ctx.split_by_arity ctx es items with
       | Some slices -> slices
-      | None -> List.map (fun _ -> [true]) es
+      | None -> List.map (fun _ -> [(true, None)]) es
     in
-    List.map2 (fun const_pos e ->
-      desugar_expr ~insert ~bound ~quant ~index ~varying ~const_pos ctx node_name fun_ids e
+    List.map2 (fun slice e ->
+      (* An argument that is the whole value of a constant parameter is covered
+         by the obligation of the parameter's own declared type *)
+      let covered = match slice with
+        | [(true, Some ty)] -> covered_constructions ctx (Some node_name) ty e @ covered
+        | _ -> covered
+      in
+      desugar_expr ~insert ~bound ~quant ~index ~varying
+        ~const_pos:(List.map fst slice) ~covered ~guarded ctx node_name fun_ids e
     ) slices es |> List.split
   in
-  (* Arguments for constant parameters of node id must be constant expressions *)
-  let desugar_args id args =
-    let flags = match Ctx.lookup_node_param_attr ctx id with
-      | Some attrs -> List.map snd attrs
+  (* Arguments for constant parameters of node id must be constant expressions.
+     ty_args are the type arguments of the call, as written. *)
+  let desugar_args ty_args id args =
+    let items = match Ctx.lookup_node_param_attr ctx id with
+      | Some attrs ->
+        (* The parameter types are instantiated with the type arguments of the
+           call, which is how the argument is written *)
+        let tys = match NI.Map.find_opt id !param_tys with
+          | Some (ty_params, tys) when List.length ty_params = List.length ty_args ->
+            let sigma = List.combine ty_params ty_args in
+            List.map (AH.apply_type_subst_in_type sigma) tys
+          | Some (_, tys) -> tys
+          | None -> []
+        in
+        if List.length tys = List.length attrs then
+          List.map2 (fun (_, is_const) ty -> (is_const, Some ty)) attrs tys
+        else List.map (fun (_, is_const) -> (is_const, None)) attrs
       | None ->
         let is_constructor = Option.is_some (Ctx.lookup_constructor ctx (NI.get_name id)) in
-        List.concat_map (fun e -> List.init (Ctx.arity_of_expr ctx e) (fun _ -> not is_constructor)) args
+        List.concat_map
+          (fun e -> List.init (Ctx.arity_of_expr ctx e) (fun _ -> (not is_constructor, None)))
+          args
     in
     (* insert is already false when the call itself is in a constant position *)
-    let args, gen_nodes = desugar_split ~insert args flags in
+    let args, gen_nodes = desugar_split ~insert args items in
     args, List.flatten gen_nodes
   in
   match expr with
   | TypeAscription (pos, e, ty) ->
     let e, gen_nodes1 = rec_call e in
-    let ty, gen_nodes2 = desugar_type ctx node_name fun_ids ty in
+    let ty, gen_nodes2 = desugar_type ~bound ctx node_name fun_ids ty in
     let call, decl = mk_type_ascription ctx node_name pos e ty in
     call, decl :: gen_nodes1 @ gen_nodes2
   | A.ChooseOp (pos, (_, id, ty), expr1)
   | A.AnyOp (pos, (_, id, ty), expr1) -> 
-    let ty, ty_gen_nodes = desugar_type ctx node_name fun_ids ty in
+    let ty, ty_gen_nodes = desugar_type ~bound ctx node_name fun_ids ty in
     (* The binder is in scope in the predicate, so the nodes the predicate needs
        are generated in a context that holds it *)
     let expr1, gen_nodes =
@@ -682,12 +1221,12 @@ fun ?(insert = true) ?(bound = Ctx.SI.empty) ?(quant = Ctx.SI.empty) ?(index = C
   | ModeRef (_, _) as e -> e, []
   | A.EmptySet (pos, None) -> A.EmptySet (pos, None), []
   | A.EmptySet (pos, Some ty) ->
-    let ty, gen_nodes = desugar_type ctx node_name fun_ids ty in
+    let ty, gen_nodes = desugar_type ~bound ctx node_name fun_ids ty in
     A.EmptySet (pos, Some ty), gen_nodes
   | A.EmptyMap (pos, None) -> A.EmptyMap (pos, None), []
   | A.EmptyMap (pos, Some (kt, vt)) ->
-    let kt', gen_nodes1 = desugar_type ctx node_name fun_ids kt in
-    let vt', gen_nodes2 = desugar_type ctx node_name fun_ids vt in
+    let kt', gen_nodes1 = desugar_type ~bound ctx node_name fun_ids kt in
+    let vt', gen_nodes2 = desugar_type ~bound ctx node_name fun_ids vt in
     A.EmptyMap (pos, Some (kt', vt')), gen_nodes1 @ gen_nodes2
   | Const (_, _) as e -> e, []
   | FieldProject (pos, e, idx, pk) ->
@@ -701,7 +1240,7 @@ fun ?(insert = true) ?(bound = Ctx.SI.empty) ?(quant = Ctx.SI.empty) ?(index = C
        branch of a when-then-else expression (see below) *)
     let invariant = guard_is_time_invariant ctx quant index varying e1 in
     let e1, gen_nodes1 = rec_call e1 in
-    let e2, gen_nodes2 = rec_call e2 in
+    let e2, gen_nodes2 = rec_guarded e2 in
     let e2, gen_nodes2' =
       abstract_lazy_operand ctx node_name fun_ids quant invariant gen_nodes2 e2
     in
@@ -717,8 +1256,8 @@ fun ?(insert = true) ?(bound = Ctx.SI.empty) ?(quant = Ctx.SI.empty) ?(index = C
        temporal behavior is driven by the guard. *)
     let invariant = guard_is_time_invariant ctx quant index varying e1 in
     let e1, gen_nodes1 = rec_call e1 in
-    let e2, gen_nodes2 = rec_split e2 in
-    let e3, gen_nodes3 = rec_split e3 in
+    let e2, gen_nodes2 = rec_split_guarded e2 in
+    let e3, gen_nodes3 = rec_split_guarded e3 in
     let e2, gen_nodes2' =
       abstract_lazy_operand ctx node_name fun_ids quant invariant gen_nodes2 e2
     in
@@ -743,21 +1282,23 @@ fun ?(insert = true) ?(bound = Ctx.SI.empty) ?(quant = Ctx.SI.empty) ?(index = C
     let e, gen_nodes = rec_call e in 
     Extract (pos, e, ub, lb), gen_nodes
   | RecordExpr (pos, ident, ps, expr_list) ->
-    let ps, gen_nodes_ty = List.map (desugar_type ctx node_name fun_ids) ps |> List.split in
+    let ps, gen_nodes_ty = List.map (desugar_type ~bound ctx node_name fun_ids) ps |> List.split in
     let id_list, exprs_gen_nodes = 
       List.map (fun (i, e) -> (i, (rec_call) e)) expr_list |> List.split 
     in
     let expr_list, gen_nodes = List.split exprs_gen_nodes in
     let e = A.RecordExpr (pos, ident, ps, List.combine id_list expr_list) in
     let gen_nodes = List.flatten gen_nodes_ty @ List.flatten gen_nodes in
-    let field_tys = match Ctx.lookup_ty_syn ctx ident [] with
-      | Some (A.RecordType (_, _, fields)) -> List.map (fun (_, _, ty) -> ty) fields
-      | Some _ | None -> []
-    in
-    ascribe_construction ~insert ~bound ctx node_name expr e ident ps field_tys gen_nodes
+    (match construction_parts ctx expr with
+    | Some (orig, name, _, field_tys) ->
+      ascribe_construction ~covered ~insert ~bound ~guarded
+        ~binders:(Ctx.SI.union bound varying) ctx node_name orig e name ps field_tys gen_nodes
+    | None -> e, gen_nodes)
   | GroupExpr (pos, ExprList, expr_list) ->
     let expr_list, gen_nodes = match const_pos with
-      | Some flags -> desugar_split ~insert:split_insert expr_list flags
+      | Some flags ->
+        desugar_split ~insert:split_insert expr_list
+          (List.map (fun f -> (f, None)) flags)
       | None -> List.map rec_call expr_list |> List.split
     in
     GroupExpr (pos, ExprList, expr_list), List.flatten gen_nodes
@@ -766,12 +1307,12 @@ fun ?(insert = true) ?(bound = Ctx.SI.empty) ?(quant = Ctx.SI.empty) ?(index = C
     GroupExpr (pos, kind, expr_list), List.flatten gen_nodes
   | StructUpdate (pos, e1, idx, Some e2) ->
     let e1, gen_nodes1 = rec_call e1 in
-    let idx, gen_nodes_idx = desugar_indices ~insert ~bound ~quant ~index ~varying ctx node_name fun_ids idx in
+    let idx, gen_nodes_idx = desugar_indices ~insert ~bound ~quant ~index ~varying ~covered ~guarded ctx node_name fun_ids idx in
     let e2, gen_nodes2 = rec_call e2 in
     StructUpdate (pos, e1, idx, Some e2), gen_nodes1 @ gen_nodes_idx @ gen_nodes2
   | StructUpdate (pos, e, idx, None) ->
     let e, gen_nodes1 = rec_call e in
-    let idx, gen_nodes2 = desugar_indices ~insert ~bound ~quant ~index ~varying ctx node_name fun_ids idx in
+    let idx, gen_nodes2 = desugar_indices ~insert ~bound ~quant ~index ~varying ~covered ~guarded ctx node_name fun_ids idx in
     StructUpdate (pos, e, idx, None), gen_nodes1 @ gen_nodes2
   | ArrayConstr (pos, e1, e2) ->
     let e1, gen_nodes1 = rec_call e1 in
@@ -784,7 +1325,7 @@ fun ?(insert = true) ?(bound = Ctx.SI.empty) ?(quant = Ctx.SI.empty) ?(index = C
     IndexAccess (pos, e1, e2, kind), gen_nodes1 @ gen_nodes2
   | Quantifier (pos, kind, tis , e) ->
     let tis, gen_nodes_ty = List.map (fun (p, id, ty) ->
-      let ty, gen_nodes = desugar_type ctx node_name fun_ids ty in
+      let ty, gen_nodes = desugar_type ~bound ctx node_name fun_ids ty in
       (p, id, ty), gen_nodes
     ) tis |> List.split in
     (* The binders are in scope in the body, so the nodes the body needs are
@@ -838,16 +1379,15 @@ fun ?(insert = true) ?(bound = Ctx.SI.empty) ?(quant = Ctx.SI.empty) ?(index = C
     let e2, gen_nodes2 = rec_split e2 in
     Fby (pos, e1, e2), gen_nodes1 @ gen_nodes2
   | Call (pos, ty_args, id, expr_list) ->
-    let ty_args, gen_nodes_ty = List.map (desugar_type ctx node_name fun_ids) ty_args |> List.split in
-    let args, gen_nodes = desugar_args id expr_list in
+    let args, gen_nodes = desugar_args ty_args id expr_list in
+    let ty_args, gen_nodes_ty = List.map (desugar_type ~bound ctx node_name fun_ids) ty_args |> List.split in
     let e = A.Call (pos, ty_args, id, args) in
     let gen_nodes = List.flatten gen_nodes_ty @ gen_nodes in
-    (* A call without type arguments to a constructor's name is a constructor application *)
-    (match ty_args, Ctx.lookup_constructor ctx (NI.get_name id) with
-    | [], Some (ty_name, field_tys) ->
-      let orig = A.ADTTerm (pos, [], NI.get_name id, expr_list) in
-      ascribe_construction ~insert ~bound ctx node_name orig e ty_name [] field_tys gen_nodes
-    | _ :: _, _ | [], None -> e, gen_nodes)
+    (match construction_parts ctx expr with
+    | Some (orig, name, _, field_tys) ->
+      ascribe_construction ~covered ~insert ~bound ~guarded
+        ~binders:(Ctx.SI.union bound varying) ctx node_name orig e name [] field_tys gen_nodes
+    | None -> e, gen_nodes)
   | Match (pos, e, arms, ty_opt) ->
     (* Each match arm body is evaluated under the clock determined by the
        scrutinee matching the arm's pattern (the match is desugared into a
@@ -860,24 +1400,22 @@ fun ?(insert = true) ?(bound = Ctx.SI.empty) ?(quant = Ctx.SI.empty) ?(index = C
        its own subexpressions need are generated and while its type can still be
        inferred. *)
     let scrut_ty = scrutinee_type ctx node_name e in
-    let arms = List.map (fun (pat, arm_e) -> resolve_arm ctx scrut_ty pat, arm_e) arms in
+    let arms = List.map (fun (pat, arm_e) -> pat, resolve_arm ctx scrut_ty pat, arm_e) arms in
     let invariant = guard_is_time_invariant ctx quant index varying e in
     let e, gen_nodes1 = rec_call e in
-    let arms, gen_nodes2 = List.map (fun ((arm_ctx, pat, subst), arm_e) ->
-      let arm_e = AH.apply_subst_in_expr subst arm_e in
-      (* A pattern variable shadows a quantified variable of the same name.
-         Type checking has not run yet, so a variable pattern naming a nullary
-         constructor is not a binder (see [resolve_arm]). *)
+    let arms, gen_nodes2 = List.map (fun (pat, arm_ctx, arm_e) ->
+      (* Type checking has not run yet, so a variable pattern naming a nullary
+         constructor is not a binder *)
       let pat_vars =
         AH.pat_bound_vars_with_pos pat |> List.map fst
         |> List.filter (fun id -> Ctx.lookup_constructor ctx id |> Option.is_none)
         |> Ctx.SI.of_list
       in
-      let quant = Ctx.SI.diff quant pat_vars in
-      let index = Ctx.SI.diff index pat_vars in
       let varying = Ctx.SI.union varying pat_vars in
       let arm_e, gen_nodes =
-        desugar_expr ~insert:split_insert ~bound ~quant ~index ~varying ?const_pos arm_ctx node_name fun_ids arm_e
+        (* An arm is evaluated only where the scrutinee matches its pattern *)
+        desugar_expr ~insert:split_insert ~bound ~quant ~index ~varying ?const_pos
+          ~covered ~guarded:true arm_ctx node_name fun_ids arm_e
       in
       let arm_e, gen_nodes' =
         abstract_lazy_operand arm_ctx node_name fun_ids quant invariant gen_nodes arm_e
@@ -894,13 +1432,14 @@ fun ?(insert = true) ?(bound = Ctx.SI.empty) ?(quant = Ctx.SI.empty) ?(index = C
     else
       Match (pos, e, arms, ty_opt), gen_nodes
   | ADTTerm (pos, ty_args, ctor, args) ->
-    let ty_args, gen_nodes_ty = List.map (desugar_type ctx node_name fun_ids) ty_args |> List.split in
+    let ty_args, gen_nodes_ty = List.map (desugar_type ~bound ctx node_name fun_ids) ty_args |> List.split in
     let args, gen_nodes = List.map rec_call args |> List.split in
     let e = A.ADTTerm (pos, ty_args, ctor, args) in
     let gen_nodes = List.flatten gen_nodes_ty @ List.flatten gen_nodes in
-    (match Ctx.lookup_constructor ctx ctor with
-    | Some (ty_name, field_tys) ->
-      ascribe_construction ~insert ~bound ctx node_name expr e ty_name ty_args field_tys gen_nodes
+    (match construction_parts ctx expr with
+    | Some (orig, name, _, field_tys) ->
+      ascribe_construction ~covered ~insert ~bound ~guarded
+        ~binders:(Ctx.SI.union bound varying) ctx node_name orig e name ty_args field_tys gen_nodes
     | None -> e, gen_nodes)
   | AbstractSymConst _ -> assert false (* never produced before lustreGenNodes runs *)
   | ADTTester (pos, e, c) ->
@@ -909,8 +1448,8 @@ fun ?(insert = true) ?(bound = Ctx.SI.empty) ?(quant = Ctx.SI.empty) ?(index = C
 
 (* The indices of a structure update hold expressions of their own: the
    element of a set literal and the key of a map literal are indices *)
-and desugar_indices ?(insert = true) ?(bound = Ctx.SI.empty) ?(quant = Ctx.SI.empty) ?(index = Ctx.SI.empty) ?(varying = Ctx.SI.empty) ctx node_name fun_ids idx =
-  let r = desugar_expr ~insert ~bound ~quant ~index ~varying ctx node_name fun_ids in
+and desugar_indices ?(insert = true) ?(bound = Ctx.SI.empty) ?(quant = Ctx.SI.empty) ?(index = Ctx.SI.empty) ?(varying = Ctx.SI.empty) ?(covered = []) ?(guarded = false) ctx node_name fun_ids idx =
+  let r = desugar_expr ~insert ~bound ~quant ~index ~varying ~covered ~guarded ctx node_name fun_ids in
   List.map (function
     | A.Label _ as l -> l, []
     | A.Index (p, e, k) -> let e, gen_nodes = r e in A.Index (p, e, k), gen_nodes
@@ -1226,15 +1765,28 @@ fun ctx node_name fun_ids ci ->
     A.GhostConst (A.FreeConst (pos, id, ty)), gen_nodes
   | A.GhostConst (A.TypedConst (pos, id, e, ty)) ->
     let ty, gen_nodes_ty = desugar_type ctx node_name fun_ids ty in
-    let e, gen_nodes = desugar_expr ~insert:false ctx node_name fun_ids e in
+    let covered = covered_constructions ctx (Some node_name) ty e in
+    let e, gen_nodes = desugar_expr ~insert:false ~covered ctx node_name fun_ids e in
     A.GhostConst (A.TypedConst (pos, id, e, ty)), gen_nodes_ty @ gen_nodes
   | A.GhostConst (A.UntypedConst (pos, id, e)) ->
     let e, gen_nodes = desugar_expr ~insert:false ctx node_name fun_ids e in
     A.GhostConst (A.UntypedConst (pos, id, e)), gen_nodes
   | AssumptionVars _ as ci -> ci, []
 
-let desugar_contract: Ctx.tc_context -> NI.t -> NI.t list -> A.contract option -> A.contract option * A.declaration list =
-fun ctx node_name fun_ids contract ->
+(* A contract's own constant positions hoist into its ghost constants: a node
+   local is not visible in a contract. The extra obligations are those of
+   another scope that belongs here: those of the signature of a contract node,
+   and those of an imported node, whose locals are not compiled. *)
+let desugar_contract: ?extra:(carrier * Lib.position * A.expr * A.lustre_type) list -> Ctx.tc_context -> NI.t -> NI.t list -> A.contract option -> A.contract option * A.declaration list =
+fun ?(extra = []) ctx node_name fun_ids contract ->
+  let const_check_ghosts hoisted =
+    List.map (fun (carrier, pos, e, ty) ->
+      match carrier with
+      | Constant -> A.GhostConst (const_check_decl (pos, e, ty))
+      | Variable ->
+        A.GhostVars (pos, A.GhostVarDec (pos, [var_check_decl pos ty]), e)
+    ) hoisted
+  in
   match contract with
   | Some (pos, contract_items) ->
     (* A contract's ghost variables, ghost constants and modes are in scope in
@@ -1258,23 +1810,42 @@ fun ctx node_name fun_ids contract ->
       else add_decls ctx (List.rev unresolved)
     in
     let ctx = add_decls ctx contract_items in
-    let items, gen_nodes = (List.map (desugar_contract_item ctx node_name fun_ids) contract_items) |> List.split in
-    Some (pos, items), List.flatten gen_nodes
-  | None -> None, []
+    let (items, gen_nodes), hoisted =
+      collecting_hoisted (fun () ->
+        List.map (desugar_contract_item ctx node_name fun_ids) contract_items
+        |> List.split)
+    in
+    Some (pos, items @ const_check_ghosts (dedup_hoisted (extra @ hoisted))),
+    List.flatten gen_nodes
+  | None ->
+    (match extra with
+    | [] -> None, []
+    | (_, pos, _, _) :: _ -> Some (pos, const_check_ghosts extra), [])
 
 (* The locals the items of the node being desugared need: a match block binds a
    scrutinee that must be shared to one of these. Filled while the items are
    desugared and collected by gen_nodes_of_decls, which declares them. *)
 let item_locals: A.node_local_decl list ref = ref []
 
+
 (* A node item may become several: a restart block whose items have no state
    becomes its items *)
-let rec desugar_node_item: Ctx.tc_context -> NI.t -> NI.t list -> A.node_item -> A.node_item list * A.declaration list =
-fun ctx node_name fun_ids ni ->
-  let rec_call = desugar_node_item ctx node_name fun_ids in
+let rec desugar_node_item: ?guarded:bool -> Ctx.tc_context -> NI.t -> NI.t list -> A.node_item -> A.node_item list * A.declaration list =
+fun ?(guarded = false) ctx node_name fun_ids ni ->
+  let rec_call = desugar_node_item ~guarded ctx node_name fun_ids in
+  (* The items of a branch of an if, when, match or frame block are evaluated
+     only where its guard says so *)
+  let rec_call_guarded = desugar_node_item ~guarded:true ctx node_name fun_ids in
   let rec_calls nis =
     let nis, gen_nodes = List.map rec_call nis |> List.split in
     List.flatten nis, List.flatten gen_nodes
+  in
+  let rec_calls_guarded nis =
+    let nis, gen_nodes = List.map rec_call_guarded nis |> List.split in
+    List.flatten nis, List.flatten gen_nodes
+  in
+  let desugar_expr ?insert ?covered ?(guarded = guarded) ctx node_name fun_ids e =
+    desugar_expr ?insert ?covered ~guarded ctx node_name fun_ids e
   in
   match ni with
   | A.Body (Equation (pos, lhs, rhs)) ->
@@ -1290,8 +1861,8 @@ fun ctx node_name fun_ids ni ->
     in
     [AnnotProperty(pos, name, e, k)], gen_nodes @ gen_nodes'
   | IfBlock (pos, cond, nis1, nis2) -> 
-    let nis1, gen_nodes1 = rec_calls nis1 in
-    let nis2, gen_nodes2 = rec_calls nis2 in
+    let nis1, gen_nodes1 = rec_calls_guarded nis1 in
+    let nis2, gen_nodes2 = rec_calls_guarded nis2 in
     let cond, gen_nodes3 = desugar_expr ctx node_name fun_ids cond in
     [A.IfBlock (pos, cond, nis1, nis2)], gen_nodes1 @ gen_nodes2 @ gen_nodes3
   | WhenBlock (pos, cond, nis1, nis2) ->
@@ -1303,10 +1874,10 @@ fun ctx node_name fun_ids ni ->
     let process_branch_item ni =
       match ni with
       | A.Body (A.Equation (epos, lhs, rhs)) ->
-        let rhs, gen_nodes1 = desugar_expr ctx node_name fun_ids rhs in
+        let rhs, gen_nodes1 = desugar_expr ~guarded:true ctx node_name fun_ids rhs in
         let rhs, gen_nodes2 = abstract_temporal_branch ctx node_name fun_ids Ctx.SI.empty gen_nodes1 rhs in
         [A.Body (A.Equation (epos, lhs, rhs))], gen_nodes1 @ gen_nodes2
-      | _ -> rec_call ni
+      | _ -> rec_call_guarded ni
     in
     let process_branch nis =
       let nis, gen_nodes = List.map process_branch_item nis |> List.split in
@@ -1322,19 +1893,18 @@ fun ctx node_name fun_ids ni ->
     let process_branch_item ctx ni =
       match ni with
       | A.Body (A.Equation (epos, lhs, rhs)) ->
-        let rhs, gen_nodes1 = desugar_expr ctx node_name fun_ids rhs in
+        let rhs, gen_nodes1 = desugar_expr ~guarded:true ctx node_name fun_ids rhs in
         let rhs, gen_nodes2 = abstract_temporal_branch ctx node_name fun_ids Ctx.SI.empty gen_nodes1 rhs in
         [A.Body (A.Equation (epos, lhs, rhs))], gen_nodes1 @ gen_nodes2
       | A.Body (A.Assert _) | A.IfBlock _ | A.WhenBlock _ | A.MatchBlock _
       | A.RestartBlock _ | A.FrameBlock _ | A.AnnotMain _ | A.AnnotProperty _
       | A.Auto _ ->
-        desugar_node_item ctx node_name fun_ids ni
+        desugar_node_item ~guarded:true ctx node_name fun_ids ni
     in
     let scrut_ty = scrutinee_type ctx node_name scrut in
     let arms, gen_nodes1 =
       List.map (fun (p, items) ->
-        let arm_ctx, p, subst = resolve_arm ctx scrut_ty p in
-        let items = List.map (AH.apply_subst_in_node_item subst) items in
+        let arm_ctx = resolve_arm ctx scrut_ty p in
         let items, gn = List.map (process_branch_item arm_ctx) items |> List.split in
         (p, List.flatten items), List.flatten gn) arms
       |> List.split
@@ -1375,13 +1945,16 @@ fun ctx node_name fun_ids ni ->
       let ni, decls = abstract_restart_block ctx node_name fun_ids pos nis r in
       [ni], gen_nodes1 @ gen_nodes2 @ decls
   | FrameBlock (pos, vars, nes, nis) -> 
+    (* A frame block's equations are guarded by the oracles that give its
+       variables their stuttering value, which is not a guard this pass can
+       name, so a construction in one is refused *)
     let nes = List.map (fun x -> A.Body x) nes in
-    let nes, gen_nodes1 = rec_calls nes in
+    let nes, gen_nodes1 = rec_calls_guarded nes in
     let nes = List.map (fun ne -> match ne with
       | A.Body (A.Equation _ as eq) -> eq
       | _ -> assert false
     ) nes in
-    let nis, gen_nodes2 = rec_calls nis in
+    let nis, gen_nodes2 = rec_calls_guarded nis in
     [FrameBlock(pos, vars, nes, nis)], gen_nodes1 @ gen_nodes2
   | Body (Assert (pos, e)) ->
     let e, gen_nodes = desugar_expr ctx node_name fun_ids e in
@@ -1415,35 +1988,41 @@ let desugar_locals ctx id fun_ids locals =
         A.NodeConstDecl (pos, A.FreeConst (pos, id', ty)), gen_nodes
     | A.NodeConstDecl (pos, A.TypedConst (_, id', e, ty)) ->
         let ty, gen_nodes = desugar_type ctx id fun_ids ty in
+        hoist_in_const_expr ~covered:(covered_constructions ctx (Some id) ty e)
+          ctx (Some id) e;
         A.NodeConstDecl (pos, A.TypedConst (pos, id', e, ty)), gen_nodes
-    | A.NodeConstDecl (pos, (A.UntypedConst _ as cd)) ->
+    | A.NodeConstDecl (pos, (A.UntypedConst (_, _, e) as cd)) ->
+        hoist_in_const_expr ctx (Some id) e;
         A.NodeConstDecl (pos, cd), []
   ) locals |> List.split in
   locals, List.flatten gen_nodes
 
-(* The declaration with the types of its inputs and outputs desugared, and the
-   declarations generated for them *)
+(* The declaration with the types of its inputs and outputs desugared, the
+   declarations generated for them, and the obligations they hoisted *)
 let desugar_signature ctx fun_ids decl =
+  let io ctx id inputs outputs =
+    collecting_hoisted (fun () ->
+      let inputs, gen_nodes1 = desugar_inputs ctx id fun_ids inputs in
+      let outputs, gen_nodes2 = desugar_outputs ctx id fun_ids outputs in
+      inputs, outputs, gen_nodes1 @ gen_nodes2)
+  in
   match decl with
   | A.NodeDecl (span, (id, ext, opac, params, inputs, outputs, locals, items, contract)) ->
     let ctx = Chk.add_full_node_ctx ctx id params inputs outputs locals in
-    let inputs', gen_nodes1 = desugar_inputs ctx id fun_ids inputs in
-    let outputs', gen_nodes2 = desugar_outputs ctx id fun_ids outputs in
+    let (inputs', outputs', gen_nodes), hoisted = io ctx id inputs outputs in
     A.NodeDecl (span, (id, ext, opac, params, inputs', outputs', locals, items, contract)),
-    gen_nodes1 @ gen_nodes2
+    gen_nodes, hoisted
   | A.FuncDecl (span, (id, ext, opac, params, inputs, outputs, locals, items, contract), is_rec) ->
     let ctx = Chk.add_full_node_ctx ctx id params inputs outputs locals in
-    let inputs', gen_nodes1 = desugar_inputs ctx id fun_ids inputs in
-    let outputs', gen_nodes2 = desugar_outputs ctx id fun_ids outputs in
+    let (inputs', outputs', gen_nodes), hoisted = io ctx id inputs outputs in
     A.FuncDecl (span, (id, ext, opac, params, inputs', outputs', locals, items, contract), is_rec),
-    gen_nodes1 @ gen_nodes2
+    gen_nodes, hoisted
   | A.ContractNodeDecl (span, (id, params, inputs, outputs, contract)) ->
     let ctx = Chk.add_io_node_ctx ctx id params inputs outputs in
-    let inputs', gen_nodes1 = desugar_inputs ctx id fun_ids inputs in
-    let outputs', gen_nodes2 = desugar_outputs ctx id fun_ids outputs in
+    let (inputs', outputs', gen_nodes), hoisted = io ctx id inputs outputs in
     A.ContractNodeDecl (span, (id, params, inputs', outputs', contract)),
-    gen_nodes1 @ gen_nodes2
-  | A.TypeDecl _ | A.ConstDecl _ | A.NodeParamInst _ -> decl, []
+    gen_nodes, hoisted
+  | A.TypeDecl _ | A.ConstDecl _ | A.NodeParamInst _ -> decl, [], []
 
 let gen_nodes_of_decls: Ctx.tc_context -> A.declaration list -> A.declaration list =
 fun ctx decls ->
@@ -1456,8 +2035,12 @@ fun ctx decls ->
   let ctx =
     List.fold_left (fun ctx decl ->
       match decl with
-      | A.NodeDecl (_, (id, _, _, _, inputs, _, _, _, _))
-      | A.FuncDecl (_, (id, _, _, _, inputs, _, _, _, _), _) -> Ctx.add_node_param_attr ctx id inputs
+      | A.NodeDecl (_, (id, _, _, ty_params, inputs, _, _, _, _))
+      | A.FuncDecl (_, (id, _, _, ty_params, inputs, _, _, _, _), _) ->
+        param_tys :=
+          NI.Map.add id (ty_params, List.map (fun (_, _, ty, _, _) -> ty) inputs)
+            !param_tys;
+        Ctx.add_node_param_attr ctx id inputs
       | A.TypeDecl _ | A.ConstDecl _ | A.ContractNodeDecl _ | A.NodeParamInst _ -> ctx
     ) ctx decls
   in
@@ -1468,37 +2051,56 @@ fun ctx decls ->
      context as it is (node/contract type checking happens later in the
      pipeline) *)
   let sigs = List.map (desugar_signature (add_node_sigs ctx decls) fun_ids) decls in
-  let ctx = add_node_sigs ctx (List.concat_map (fun (decl, gen_nodes) -> gen_nodes @ [decl]) sigs) in
+  let ctx = add_node_sigs ctx (List.concat_map (fun (decl, gen_nodes, _) -> gen_nodes @ [decl]) sigs) in
+  (* A node's signature and body hoist into its locals, where the constants
+     their constant positions mention are in scope. An imported node has no
+     locals to compile, so its obligations are left to its contract instead. *)
+  let desugar_body ctx id ext locals items sig_hoisted =
+    let (locals, items, gen_nodes), hoisted =
+      collecting_hoisted (fun () ->
+        let locals, gen_nodes1 = desugar_locals ctx id fun_ids locals in
+        item_locals := [];
+        let items, gen_nodes2 = List.map (desugar_node_item ctx id fun_ids) items |> List.split in
+        locals @ List.rev !item_locals, List.flatten items,
+        gen_nodes1 @ List.flatten gen_nodes2)
+    in
+    let hoisted = dedup_hoisted (sig_hoisted @ hoisted) in
+    if ext then locals, items, gen_nodes, hoisted
+    else
+      let consts = List.filter_map (fun (carrier, pos, e, ty) ->
+        match carrier with
+        | Constant -> Some (A.NodeConstDecl (pos, const_check_decl (pos, e, ty)))
+        (* A local of this node would be checked over the states the node
+           reaches, which the refinement the construction sits in constrains *)
+        | Variable -> defer_node_variable_refusal pos; None
+      ) hoisted
+      in
+      locals @ consts, items, gen_nodes, []
+  in
   let decls =
-  List.fold_left2 (fun decls decl (sig_decl, sig_gen_nodes) ->
+  List.fold_left2 (fun decls decl (sig_decl, sig_gen_nodes, sig_hoisted) ->
     match decl, sig_decl with
     | A.NodeDecl (_, (id, _, _, params, inputs, outputs, locals, items, contract)),
       A.NodeDecl (span, (_, ext, opac, _, inputs', outputs', _, _, _)) ->
       let ctx = Chk.add_full_node_ctx ctx id params inputs outputs locals in
-      let locals, gen_nodes_loc = desugar_locals ctx id fun_ids locals in
-      item_locals := [];
-      let items, gen_nodes2 = List.map (desugar_node_item ctx id fun_ids) items |> List.split in
-      let items = List.flatten items in
-      let locals = locals @ List.rev !item_locals in
-      let contract, gen_nodes3 = desugar_contract ctx id fun_ids contract in
-      let gen_nodes = sig_gen_nodes @ gen_nodes_loc @ List.flatten gen_nodes2 @ gen_nodes3 in
+      let locals, items, gen_nodes_body, extra = desugar_body ctx id ext locals items sig_hoisted in
+      let contract, gen_nodes3 = desugar_contract ~extra ctx id fun_ids contract in
+      let gen_nodes = sig_gen_nodes @ gen_nodes_body @ gen_nodes3 in
       decls @ gen_nodes @ [A.NodeDecl (span, (id, ext, opac, params, inputs', outputs', locals, items, contract))] 
     | A.FuncDecl (_, (id, _, _, params, inputs, outputs, locals, items, contract), _),
       A.FuncDecl (span, (_, ext, opac, _, inputs', outputs', _, _, _), is_rec) ->
       let ctx = Chk.add_full_node_ctx ctx id params inputs outputs locals in
-      let locals, gen_nodes_loc = desugar_locals ctx id fun_ids locals in
-      item_locals := [];
-      let items, gen_nodes = List.map (desugar_node_item ctx id fun_ids) items |> List.split in
-      let items = List.flatten items in
-      let locals = locals @ List.rev !item_locals in
-      let contract, gen_nodes2 = desugar_contract ctx id fun_ids contract in
-      let gen_nodes = sig_gen_nodes @ gen_nodes_loc @ List.flatten gen_nodes in
+      let locals, items, gen_nodes_body, extra = desugar_body ctx id ext locals items sig_hoisted in
+      let contract, gen_nodes2 = desugar_contract ~extra ctx id fun_ids contract in
+      let gen_nodes = sig_gen_nodes @ gen_nodes_body in
       decls @ gen_nodes @ gen_nodes2 @
       [A.FuncDecl (span, (id, ext, opac, params, inputs', outputs', locals, items, contract), is_rec)]
     | A.ContractNodeDecl (_, (id, params, inputs, outputs, contract)),
       A.ContractNodeDecl (span, (_, _, inputs', outputs', _)) ->
       let ctx = Chk.add_io_node_ctx ctx id params inputs outputs in
-      let contract, gen_nodes = desugar_contract ctx id fun_ids (Some contract) in
+      let contract, gen_nodes =
+        desugar_contract ~extra:sig_hoisted ctx id fun_ids (Some contract)
+      in
       let contract = match contract with
       | Some contract -> contract
       | None -> assert false in (* Must have a contract *)
@@ -1508,11 +2110,78 @@ fun ctx decls ->
   ) [] decls sigs in 
   decls
 
+(* A global constant definition and the expressions of a global type
+   declaration are constant positions that no node declaration reaches, so the
+   obligations of the constructions in them are carried by fresh global
+   constants. Each is declared before the declaration it comes from, which the
+   dependency order already places after everything it mentions. *)
+let global_const_subtype_checks: Ctx.tc_context -> A.declaration list -> (A.declaration list * A.declaration list, [> error]) result =
+fun ctx decls ->
+  let checks_of decl =
+    (* The declaration the obligations come from, which names their analyses *)
+    let source = match decl with
+      | A.ConstDecl (_, (A.TypedConst (_, id, _, _) | A.UntypedConst (_, id, _)
+                        | A.FreeConst (_, id, _)))
+      | A.TypeDecl (_, (A.AliasType (_, id, _, _) | A.FreeType (_, id))) -> Some id
+      | A.NodeDecl _ | A.FuncDecl _ | A.ContractNodeDecl _
+      | A.NodeParamInst _ -> None
+    in
+    (* The type parameters of a polymorphic type declaration are not in scope at
+       top level, so an obligation mentioning one has no constant to go on *)
+    let ty_params = match decl with
+      | A.TypeDecl (_, A.AliasType (_, _, params, _)) -> Ctx.SI.of_list params
+      | A.TypeDecl (_, A.FreeType _) | A.ConstDecl _ | A.NodeDecl _
+      | A.FuncDecl _ | A.ContractNodeDecl _ | A.NodeParamInst _ -> Ctx.SI.empty
+    in
+    let in_scope (_, _, e, ty) =
+      Ctx.SI.disjoint ty_params
+        (Ctx.SI.union (ty_names_of_type ty) (ty_names_of_expr e))
+    in
+    let (), hoisted = collecting_hoisted (fun () ->
+      match decl with
+      | A.ConstDecl (_, A.TypedConst (_, _, e, ty)) ->
+        hoist_in_const_expr ~covered:(covered_constructions ctx None ty e) ctx None e;
+        hoist_in_const_type ctx None ty
+      | A.ConstDecl (_, A.UntypedConst (_, _, e)) -> hoist_in_const_expr ctx None e
+      | A.ConstDecl (_, A.FreeConst (_, _, ty))
+      | A.TypeDecl (_, A.AliasType (_, _, _, ty)) -> hoist_in_const_type ctx None ty
+      | A.TypeDecl (_, A.FreeType _) | A.NodeDecl _ | A.FuncDecl _
+      | A.ContractNodeDecl _ | A.NodeParamInst _ -> ())
+    in
+    let kept, out_of_scope = List.partition in_scope (dedup_hoisted hoisted) in
+    List.iter (fun (_, pos, _, _) -> defer_type_parameter_refusal pos) out_of_scope;
+    let checks =
+      List.concat_map (fun (carrier, pos, e, ty) ->
+        match carrier with
+        | Constant ->
+          [A.ConstDecl ({ A.start_pos = pos; A.end_pos = pos },
+                        const_check_decl ?source (pos, e, ty))]
+        (* The global walk is given no variable carrier: a constant definition
+           and a type declaration hold constant expressions only *)
+        | Variable -> []
+      ) kept
+    in
+    checks, checks @ [decl]
+  in
+  (* The global declarations are type checked before this pass, so a refusal
+     here stands at once; the ones gen_nodes collects wait for type checking *)
+  let saved = !deferred_errors in
+  deferred_errors := [];
+  let checks, decls = List.map checks_of decls |> List.split in
+  let refused = List.rev !deferred_errors in
+  deferred_errors := saved;
+  match refused with
+  | [] -> Ok (List.concat decls, List.concat checks)
+  | (pos, kind) :: _ -> Error (`LustreGenNodesError (pos, kind))
+
 let gen_nodes: Ctx.tc_context -> A.declaration list
   -> (A.declaration list * [> error] option, [> error]) result =
 fun ctx decls ->
   deferred_errors := [];
-  Fun.protect ~finally:(fun () -> deferred_errors := []) @@ fun () ->
+  param_tys := NI.Map.empty;
+  Fun.protect
+    ~finally:(fun () -> deferred_errors := []; param_tys := NI.Map.empty)
+  @@ fun () ->
   try
     let decls = gen_nodes_of_decls ctx decls in
     let deferred =

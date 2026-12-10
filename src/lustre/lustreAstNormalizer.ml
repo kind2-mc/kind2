@@ -96,6 +96,12 @@ exception Call_in_measure_not_supported of Lib.position * NI.t
    other than an input of the function (see [normalize_contract]) *)
 exception Measure_not_supported of Lib.position
 
+(* An index variable of an array definition, an argument of a node call, that
+   ranges over a dimension whose size is a constant too large for the call to
+   be expanded into one instance per index (see [index_types_of_array_type]):
+   the position of the definition, the index variable and the size *)
+exception Array_index_range_too_large of Lib.position * HString.t * HString.t
+
 type warning_kind = 
   | UnguardedPreWarning of A.expr
   | UseOfAssertionWarning
@@ -544,10 +550,14 @@ let rec index_types_of_array_type pos ty =
   | A.ArrayType (_, (inner_ty, size_expr)) -> (
     let r = index_types_of_array_type pos inner_ty in
     let index_ty = mk_index_type pos size_expr in
-    match size_expr with 
-    | A.Const (_, A.Num n) -> 
-      (Some (n |> HString.string_of_hstring |> int_of_string), size_expr, index_ty) :: r 
-    | _ -> (None, size_expr, index_ty) :: r 
+    (* A size too large for a native integer, which constant folding can
+       produce from small literals, is treated as one that is not known
+       statically: the node calls over the index variables are then not
+       expanded into one instance per index, as for a symbolic size *)
+    match size_expr with
+    | A.Const (_, A.Num n) ->
+      (n |> HString.string_of_hstring |> int_of_string_opt, size_expr, index_ty) :: r
+    | _ -> (None, size_expr, index_ty) :: r
     )
   | _ -> []
 
@@ -698,7 +708,7 @@ let rec mk_enum_expr ?(mk_enum=true) adt_map ctx node_id expr_type expr =
       [A.BinaryOp (dpos, A.And, l, u), true]
     )
     | A.ArrayType (_, (ty, upper_bound)) ->
-      let id_str = HString.concat2 (HString.mk_hstring "x") (HString.mk_hstring (string_of_int n)) in
+      let id_str = mk_fresh_dummy_index () in
       let id = A.Ident (dpos, id_str) in
       let ctx = Ctx.add_ty ctx id_str (A.Int dpos) in
       let expr = A.IndexAccess (dpos, expr, id, Array) in
@@ -737,9 +747,8 @@ let rec mk_enum_expr ?(mk_enum=true) adt_map ctx node_id expr_type expr =
         let tys = List.filter (fun (_, _, ty) -> Ctx.type_contains_enum ctx ty) tys in
         let tys = List.map (fun (_, i, ty) -> mk ctx n ty (mk_proj i)) tys in
         List.fold_left (@) [] tys)
-    | A.Set (_, kt) ->
-      let idx_str = HString.concat2 (HString.mk_hstring "x") 
-                                    (HString.mk_hstring (string_of_int n)) in
+    | A.Set (_, _, kt) ->
+      let idx_str = mk_fresh_dummy_index () in
       let idx = A.Ident (dpos, idx_str) in
       let ctx = Ctx.add_ty ctx idx_str kt in
       let rexpr1 = mk ctx (succ n) kt idx in
@@ -763,9 +772,8 @@ let rec mk_enum_expr ?(mk_enum=true) adt_map ctx node_id expr_type expr =
             A.pp_print_expr expr b
         ) ", ") res;*)
       res
-    | A.Map (_, kt, vt) -> 
-      let idx_str = HString.concat2 (HString.mk_hstring "x") 
-                                    (HString.mk_hstring (string_of_int n)) in
+    | A.Map (_, _, kt, vt) -> 
+      let idx_str = mk_fresh_dummy_index () in
       let idx = A.Ident (dpos, idx_str) in
       let ctx = Ctx.add_ty ctx idx_str kt in
       let rexpr1 = mk ctx (succ n) kt idx in
@@ -851,7 +859,7 @@ and mk_ref_type_expr
       let expr = A.BinaryOp(pos, Impl, A.BinaryOp(pos, And, bound1, bound2), expr) in
       A.Quantifier(pos, Forall, [pos, dummy_index, A.Int pos], expr)
     ) exprs
-  | Set (_, ty) -> 
+  | Set (_, _, ty) -> 
     let pos = AH.pos_of_expr expr in
     let dummy_index = mk_fresh_dummy_index () in
     let idx = A.Ident (pos, dummy_index) in
@@ -869,7 +877,7 @@ and mk_ref_type_expr
     List.map (fun e -> 
       A.Quantifier (dpos, A.Forall, [var], body e assumption1)
     ) exprs1
-  | Map (_, kt, vt) -> 
+  | Map (_, _, kt, vt) -> 
     let pos = AH.pos_of_expr expr in
     let dummy_index = mk_fresh_dummy_index () in
     let idx = A.Ident (pos, dummy_index) in
@@ -1222,7 +1230,7 @@ let index_statically_in_bounds info idx_val idx size =
   let eval = eval_const_int info in
   let size_val = eval size in
   match idx_val, size_val with
-  | Some i, Some n -> 0 <= i && i < n
+  | Some i, Some n -> Numeral.(leq zero i && lt i n)
   | _ ->
     match idx with
     | A.Ident (_, v) -> (
@@ -1230,7 +1238,7 @@ let index_statically_in_bounds info idx_val idx size =
       | Some (_, vsize, _, _) ->
         expr_equal vsize size
         || (match eval vsize, size_val with
-            | Some m, Some n -> m <= n
+            | Some m, Some n -> Numeral.leq m n
             | _ -> false)
       | None -> false
     )
@@ -1281,9 +1289,10 @@ let desugar_history_in_expr info ctr_id expr =
               constrs
             )
             | Forall -> (
+              (* A name no source can have, which displays as "_idx_<bv>" *)
               let idx_varid =
-                HString.mk_hstring
-                  (Format.asprintf "_idx_%a" HString.pp_print_hstring bv)
+                AH.fresh_bound_ident
+                  (HString.concat2 (HString.mk_hstring "_idx_") (A.original_name bv))
               in
               let c =
                 let rng = mk_range pos idx_varid in
@@ -1532,6 +1541,10 @@ let rec normalize adt_map ctx inlinable_funcs uf_callable_funcs (decls:LustreAst
       | _ -> LustreSyntaxChecks.CallInDecreasesMeasure (NI.get_user_name id)
     in
     Error (`LustreSyntaxChecksError (pos, kind))
+  | exception Array_index_range_too_large (pos, i, size) ->
+    Error
+      (`LustreSyntaxChecksError
+         (pos, LustreSyntaxChecks.ArrayIndexRangeTooLargeInNodeArgument (i, size)))
   | exception Measure_not_supported pos ->
     Error
       (`LustreSyntaxChecksError
@@ -2236,6 +2249,7 @@ and normalize_contract info node_id map is_extern ivars ovars (p, items) =
            index variables are expanded into one instance per index, when the
            sizes are known *)
         let vars_of_calls = AH.vars_of_node_calls expr in
+        check_index_ranges_expandable info pos2 vars_of_calls;
         let sizes =
           List.filter_map (fun i ->
             if A.SI.mem i vars_of_calls then
@@ -2417,6 +2431,19 @@ and add_array_def_indices info pos ty is =
     index_types
   in { info with inductive_variables = ivars}
 
+(* Raises [Array_index_range_too_large] if an index variable in
+   [vars_of_calls], the variables the node calls of the definition at [pos]
+   depend on, ranges over a constant size too large for the calls to be
+   expanded into one instance per index. A symbolic size is reported by
+   [LustreSyntaxChecks] *)
+and check_index_ranges_expandable info pos vars_of_calls =
+  StringMap.iter (fun i (size_opt, size, _, _) ->
+    match size_opt, size with
+    | None, A.Const (_, A.Num n) when A.SI.mem i vars_of_calls ->
+      raise (Array_index_range_too_large (pos, i, n))
+    | _ -> ())
+    info.inductive_variables
+
 (* The definition of the local [id] of an array comprehension under lazy
    guards is the element [id[is]] being defined where the guards do not hold
    (see [LustreDesugarArrayComprehensions]), which stands for any value of
@@ -2482,6 +2509,7 @@ and normalize_equation info node_id map = function
       | _ -> 1
     in
     let vars_of_calls = AH.vars_of_node_calls expr in
+    check_index_ranges_expandable info pos vars_of_calls;
     let array_sizes =
       StringMap.fold
         (fun v (size_opt, _, _, _) acc ->
@@ -2658,7 +2686,7 @@ and mk_array_access_obligation ?(previous = false) info node_id map pos size idx
         let idx_pos = AH.pos_of_expr idx in
         if Lib.is_dummy_pos idx_pos then pos else idx_pos
       in
-      let nonneg = match idx_val with Some i -> i >= 0 | None -> false in
+      let nonneg = match idx_val with Some i -> Numeral.(geq i zero) | None -> false in
       let src_size, display = display_outside_binders pos shadowed size in
       let gids2 =
         mk_array_bounds_obligation info node_id pos ~nonneg ~previous ~display
@@ -2964,8 +2992,8 @@ and call_context_depends_on_quant_vars info =
    constants being unconstrained, but for the constraints of the types of the
    variables, which are conjoined to the guard, the obligations hold at the
    instance if and only if they hold for all the values of the variables that
-   satisfy the guard. Nested quantifiers bind distinct names (see [normalize_expr]), so a
-   name in the guard denotes the variable of the call's quantifiers with that
+   satisfy the guard. Nested quantifiers bind distinct names (see
+   LustreRenameBinders), so a name in the guard denotes the variable of the call's quantifiers with that
    name, if any *)
 and close_guard info vmap conj =
   let is_outer v =
@@ -3746,7 +3774,7 @@ and normalize_expr ?guard info (node_id : NI.t option) map =
     let name = HString.concat2 prefix (HString.mk_hstring "_empty_set") in
     let gids2 = { (empty ()) with 
       empty_sets = [ name, ty ]; 
-      locals = StringMap.singleton name (A.Set (pos, ty));
+      locals = StringMap.singleton name (A.Set (pos, false, ty));
     } in
     let nexpr = A.Ident (pos, name) in 
     nexpr, union gids1 gids2, warnings 
@@ -3761,7 +3789,7 @@ and normalize_expr ?guard info (node_id : NI.t option) map =
     let name = HString.concat2 prefix (HString.mk_hstring "_empty_map") in
     let gids3 = { (empty ()) with 
       empty_maps = [ name, kt, vt ]; 
-      locals = StringMap.singleton name (A.Map (pos, kt, vt));
+      locals = StringMap.singleton name (A.Map (pos, false, kt, vt));
     } in
     let nexpr = A.Ident (pos, name) in
     nexpr, union (union gids1 gids2) gids3, warnings1 @ warnings2
@@ -3781,8 +3809,8 @@ and normalize_expr ?guard info (node_id : NI.t option) map =
     let prefix = HString.mk_hstring (string_of_int !i) in 
     let name1 = HString.concat2 prefix (HString.mk_hstring "_map_update") in 
     let name2 = HString.concat2 prefix (HString.mk_hstring "_idx") in 
-    let kt, vt = match infer_type info node_id expr with
-    | A.Map (_, kt, vt) -> kt, vt
+    let inf, kt, vt = match infer_type info node_id expr with
+    | A.Map (_, inf, kt, vt) -> inf, kt, vt
     | _ -> assert false
     in
     (* Use base types *)
@@ -3790,7 +3818,7 @@ and normalize_expr ?guard info (node_id : NI.t option) map =
     let vt = Chk.expand_type_syn_reftype_history info.context vt |> Result.get_ok in
     let gids4 = { (empty ()) with   
       map_element_updates = [ name1, nexpr1, nexpr2, nexpr3, name2, kt, vt ]; 
-      locals = StringMap.add name2 kt (StringMap.singleton name1 (A.Map (pos, kt, vt)));
+      locals = StringMap.add name2 kt (StringMap.singleton name1 (A.Map (pos, inf, kt, vt)));
     } in 
     let nexpr = A.Ident (pos, name1) in 
     let gids = List.fold_left union (empty ()) [gids1; gids2; gids3; gids4] in 
@@ -3809,15 +3837,15 @@ and normalize_expr ?guard info (node_id : NI.t option) map =
     let prefix = HString.mk_hstring (string_of_int !i) in 
     let name1 = HString.concat2 prefix (HString.mk_hstring "_set_update") in 
     let name2 = HString.concat2 prefix (HString.mk_hstring "_idx") in 
-    let ty = match infer_type info node_id expr with
-    | A.Set (_, ty) -> ty
+    let inf, ty = match infer_type info node_id expr with
+    | A.Set (_, inf, ty) -> inf, ty
     | _ -> assert false
     in
     (* Use base types *)
     let ty = Chk.expand_type_syn_reftype_history info.context ty |> Result.get_ok in
     let gids3 = { (empty ()) with   
       set_insertions = [ name1, nexpr1, nexpr2, name2, ty ]; 
-      locals = StringMap.add name2 ty (StringMap.singleton name1 (A.Set (pos, ty)));
+      locals = StringMap.add name2 ty (StringMap.singleton name1 (A.Set (pos, inf, ty)));
     } in 
     let nexpr = A.Ident (pos, name1) in 
     let gids = List.fold_left union (empty ()) [gids1; gids2; gids3] in 
@@ -3956,24 +3984,36 @@ and normalize_expr ?guard info (node_id : NI.t option) map =
       | _ -> assert false
     in
     (match op, ty1 with
-    | A.Difference, A.Map (_, kt, vt) ->
+    | A.Difference, A.Map (_, inf, kt, vt) ->
       (* Map subtraction: remove from the map all keys contained in the set *)
       let name1 = HString.concat2 prefix (HString.mk_hstring "_map_subtraction") in
       let kt = Chk.expand_type_syn_reftype_history info.context kt |> Result.get_ok in
       let vt = Chk.expand_type_syn_reftype_history info.context vt |> Result.get_ok in
       let gids3 = { (empty ()) with
         map_subtractions = [ name1, nexpr1, nexpr2, name2, kt, vt ];
-        locals = StringMap.add name2 kt (StringMap.singleton name1 (A.Map (pos, kt, vt)));
+        locals = StringMap.add name2 kt (StringMap.singleton name1 (A.Map (pos, inf, kt, vt)));
       } in
       let nexpr = A.Ident (pos, name1) in
       let gids = List.fold_left union (empty ()) [gids1; gids2; gids3] in
       nexpr, gids, warnings1 @ warnings2
     | _ ->
       let name1 = HString.concat2 prefix (HString.mk_hstring "_set_binop") in
-      let ty = match ty1 with Set (_, ty) -> ty | _ -> assert false in
+      let ty = match ty1 with Set (_, _, ty) -> ty | _ -> assert false in
+      (* The result is possibly infinite as [Chk.set_binop_infinite] says *)
+      let inf =
+        let inf e =
+          match
+            Chk.expand_type_syn_reftype_history info.context
+              (infer_type info node_id e)
+          with
+          | Ok (Set (_, inf, _)) -> inf
+          | _ -> false
+        in
+        Chk.set_binop_infinite op (inf expr1) (inf expr2)
+      in
       let gids3 = { (empty ()) with
         set_binops = [ name1, nexpr1, nexpr2, name2, op, ty ];
-        locals = StringMap.add name2 ty (StringMap.singleton name1 (A.Set (pos, ty)));
+        locals = StringMap.add name2 ty (StringMap.singleton name1 (A.Set (pos, inf, ty)));
       } in
       let nexpr = A.Ident (pos, name1) in
       let gids = List.fold_left union (empty ()) [gids1; gids2; gids3] in
@@ -4113,37 +4153,6 @@ and normalize_expr ?guard info (node_id : NI.t option) map =
     warnings1 @ warnings2 @ warnings3
   | ArrayComprehension _ -> assert false (* desugared in lustreDesugarArrayComprehensions *)
   | Quantifier (pos, kind, vars, expr) ->
-    (* Binder types are only fully known here, after synonym expansion and
-       instantiation of polymorphic types *)
-    let vars, expr =
-      AH.rename_self_referencing_binders ~expand:(Ctx.expand_type_syn info.context) vars expr
-    in
-    (* A variable that shadows one of an enclosing quantifier is renamed, so
-       that nested quantifiers bind distinct names: the guard of a call is
-       evaluated outside of the quantifiers, where a name must denote a
-       single variable (see [close_guard]). The types of the binders need no
-       renaming: they cannot mention a quantified variable, which the type
-       checker rejects, so a name in them is bound elsewhere, possibly by a
-       refinement type's own binder *)
-    let vars, expr =
-      List.fold_right
-        (fun (p, id, ty) (vars, expr) ->
-          let shadows =
-            List.exists (fun (_, q, _) -> HString.equal q id)
-              info.quantified_variables
-          in
-          if not shadows then (p, id, ty) :: vars, expr
-          else (
-            i := !i + 1;
-            let fresh =
-              HString.concat2
-                (HString.mk_hstring (string_of_int !i ^ "_quant_"))
-                id
-            in
-            let sigma = [(id, A.Ident (p, fresh))] in
-            (p, fresh, ty) :: vars, AH.apply_subst_in_expr sigma expr))
-        vars ([], expr)
-    in
     let ctx =
       List.fold_left (fun ctx (_, i, ty) -> add_binder_to_context ctx i ty)
         info.context vars
@@ -4416,13 +4425,13 @@ and normalize_ty ?(guard = None) ?(id = None) info node_id map ty =
     let ty1, gids1, warnings1 = normalize_ty ~guard ~id info node_id map ty1 in 
     let ty2, gids2, warnings2 = normalize_ty ~guard ~id info node_id map ty2 in 
     TArr (p, ty1, ty2 ), union gids1 gids2, warnings1 @ warnings2 
-  | Map (p, kt, vt) -> 
+  | Map (p, inf, kt, vt) -> 
     let kt, gids1, warnings1 = normalize_ty ~guard ~id info node_id map kt in 
     let vt, gids2, warnings2 = normalize_ty ~guard ~id info node_id map vt in 
-    Map (p, kt, vt), union gids1 gids2, warnings1 @ warnings2 
-  | Set (p, ty) -> 
+    Map (p, inf, kt, vt), union gids1 gids2, warnings1 @ warnings2 
+  | Set (p, inf, ty) -> 
     let ty, gids, warnings = normalize_ty ~guard ~id info node_id map ty in 
-    Set (p, ty), gids, warnings 
+    Set (p, inf, ty), gids, warnings 
   | ADT (p, name, constructors) ->
     let constructors, gids, warnings = List.map (fun (cname, fields) ->
       let fields, gids, warnings = List.map (fun (fname, ty) ->

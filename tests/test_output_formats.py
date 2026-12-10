@@ -8,6 +8,7 @@ list whose separators have to look past the entries that print nothing.
 """
 
 import json
+import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -45,10 +46,10 @@ escaped_names = {
 }
 
 
-def output_of(model, log_format):
+def output_of(model, log_format, *extra_args):
     arg_list = [arg for pair in common_args.items() for arg in pair]
     run = subprocess.run(
-        [kind2_bin, log_format, *arg_list, str(models_dir / model)],
+        [kind2_bin, log_format, *arg_list, *extra_args, str(models_dir / model)],
         capture_output=True,
         text=True,
         timeout=run_timeout,
@@ -110,3 +111,37 @@ def test_input_bound_to_constant_printed():
             # The outermost call of R is the one applied to the constant
             if callee is callees[0]:
                 assert inputs[0]["instantValues"] == constant["instantValues"]
+
+
+# The certification post-analyses: they report their progress, and run Kind 2
+# a second time on the observer of the front end when jKind is available.
+# Neither the progress messages nor the document of the second run may land
+# in the output as is: they used to, in the middle of the document (#1910).
+certification_modes = [
+    pytest.param(["--certif", "true"], id="certif"),
+    pytest.param(
+        ["--proof", "true"],
+        id="proof",
+        marks=pytest.mark.skipif(
+            shutil.which("cvc5") is None, reason="proofs require cvc5"
+        ),
+    ),
+]
+
+
+@pytest.mark.parametrize("mode", certification_modes)
+def test_json_output_parses_with_certification(mode, tmp_path):
+    json.loads(
+        output_of(
+            "success/output_certification.lus", "-json", *mode, "--output_dir", str(tmp_path)
+        )
+    )
+
+
+@pytest.mark.parametrize("mode", certification_modes)
+def test_xml_output_parses_with_certification(mode, tmp_path):
+    ET.fromstring(
+        output_of(
+            "success/output_certification.lus", "-xml", *mode, "--output_dir", str(tmp_path)
+        )
+    )

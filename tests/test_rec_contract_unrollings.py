@@ -14,6 +14,8 @@ Alt(n) = 1 - (1 - Alt(n - 2)) = Alt(n - 2), and the guarantee follows.
 import json
 import subprocess
 
+import pytest
+
 from conftest import common_args, kind2_bin, run_timeout
 
 model = """
@@ -74,3 +76,55 @@ def test_the_number_must_be_positive(tmp_path):
     )
     assert proc.returncode != 0
     assert "--rec_contract_unrollings" in proc.stdout + proc.stderr
+
+
+# F and G alternate 0 and 1 between them, as Alt does alone: assuming the
+# guarantee of G one level down allows G(n - 1) = 2, and then F(n) = -1.
+# The contract of G is the induction hypothesis of the proof of the contract
+# of F, the main system, as G is in its recursive group, whether or not the
+# analysis is modular: with one unrolling, the counterexample is not
+# genuine, and the guarantee is left unknown rather than falsified.
+mutual_model = """
+function rec F (n: int) returns (r: int);
+(*@contract
+  guarantee "F_nonneg" r >= 0;
+  decreases n;
+*)
+let
+  r = when n <= 0 then 0 else 1 - G(n - 1);
+tel
+
+function rec G (n: int) returns (r: int);
+(*@contract
+  guarantee "G_nonneg" r >= 0;
+  decreases n;
+*)
+let
+  r = when n <= 0 then 0 else 1 - F(n - 1);
+tel
+"""
+
+
+@pytest.mark.parametrize("modular", ["false", "true"])
+def test_mutual_recursion_left_unknown(tmp_path, modular):
+    path = tmp_path / "rec_contract_unrollings_mutual.lus"
+    path.write_text(mutual_model)
+    args = common_args | {
+        "--lus_main": "F",
+        "--compositional": "true",
+        "--modular": modular,
+        "--timeout": "60",
+    }
+    arg_list = [arg for pair in args.items() for arg in pair]
+    proc = subprocess.run(
+        [kind2_bin, "-json", *arg_list, str(path)],
+        capture_output=True,
+        text=True,
+        timeout=run_timeout,
+    )
+    answers = [
+        obj["answer"]["value"]
+        for obj in json.loads(proc.stdout)
+        if obj.get("objectType") == "property" and obj["name"] == "F_nonneg"
+    ]
+    assert answers and "falsifiable" not in answers, answers

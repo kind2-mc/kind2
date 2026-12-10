@@ -41,6 +41,11 @@ let genuine_props = ref SSet.empty
    that were reported *)
 let reported = ref Scope.Set.empty
 
+(* The functions whose contract a counterexample relied on where no
+   refinement of the function can rule it out, and that were reported (see
+   [check_abstractions]) *)
+let reported_abstracted = ref Scope.Set.empty
+
 let depth param f =
   match Analysis.param_unrollings_of_scope param f with
   | Some n -> n
@@ -133,7 +138,7 @@ let counted f =
   let result = f () in
   let time = match result with
     | `Undecided -> round_time
-    | `Result _ -> decided_time
+    | `Genuine _ | `Spurious -> decided_time
   in
   time :=
     !time
@@ -342,6 +347,17 @@ let fix_value var value =
          m []
      with Invalid_argument _ -> [])
 
+let declare_and_init solver sys k =
+  TransSys.define_and_declare_of_bounds ~with_check_ufs:true sys
+    (SMTSolver.define_fun solver)
+    ~define_rec:(SMTSolver.define_funs_rec solver)
+    (SMTSolver.declare_fun solver)
+    (SMTSolver.declare_sort solver)
+    Numeral.zero k ;
+  TransSys.assert_global_constraints sys (SMTSolver.assert_term solver) ;
+  TransSys.init_of_bound (Some (SMTSolver.declare_fun solver)) sys Numeral.zero
+  |> SMTSolver.assert_term solver
+
 (* The solver for a query on a counterexample of length [k + 1] of the
    system: the one of the round if there is one, with the state variables
    declared up to [k] if they were not, or a new one *)
@@ -368,15 +384,7 @@ let solver_for sys k =
         SMTSolver.create_instance ~timeout:query_timeout ~produce_models:true
           logic (Flags.Smt.solver ()))
     in
-    TransSys.define_and_declare_of_bounds ~with_check_ufs:true sys
-      (SMTSolver.define_fun solver)
-      ~define_rec:(SMTSolver.define_funs_rec solver)
-      (SMTSolver.declare_fun solver)
-      (SMTSolver.declare_sort solver)
-      Numeral.zero k ;
-    TransSys.assert_global_constraints sys (SMTSolver.assert_term solver) ;
-    TransSys.init_of_bound (Some (SMTSolver.declare_fun solver)) sys Numeral.zero
-    |> SMTSolver.assert_term solver ;
+    declare_and_init solver sys k ;
     (* A solver started for every query is part of the cost of the query *)
     if kept then
       first_start query_solver_started (Unix.gettimeofday () -. started) ;
@@ -408,6 +416,7 @@ let reset () =
   genuine_props := SSet.empty ;
   Facts.reset learned ;
   reported := Scope.Set.empty ;
+  reported_abstracted := Scope.Set.empty ;
   current_count := 0 ;
   previous_count := 0
 
@@ -492,10 +501,15 @@ let max_evaluation_rounds = 8
    whose outputs are constrained by the contracts only, besides the calls
    past the unrollings.
 
-   The outcome is [`Result true] for a genuine counterexample, [`Result
-   false] for one shown spurious, with the values of the calls evaluated
-   on the way in [facts], and [`Undecided] otherwise. *)
-let outcome ?(abstracted = false) sys prop cex =
+   The outcome is [`Genuine path] for a genuine counterexample, [`Spurious]
+   for one shown spurious, with the values of the calls evaluated on the
+   way in [facts], and [`Undecided] otherwise. The [path] of a genuine
+   counterexample is the model of the last query, if the solver gives it:
+   an execution of the system with the inputs of the counterexample, where
+   the calls past the unrollings that it executes have the values of the
+   functions, unlike in the counterexample, where those calls may have any
+   value. With [~with_path:false], the path is not read, and is [None]. *)
+let outcome ?(abstracted = false) ?(with_path = true) sys prop cex =
   let path = Model.path_of_list cex in
   let k = Numeral.of_int (Model.path_length path - 1) in
   let steps = List.init (Numeral.to_int k + 1) Numeral.of_int in
@@ -658,6 +672,42 @@ let outcome ?(abstracted = false) sys prop cex =
         true
       | `Not_unique | `Unknown -> instantiate call
   in
+  (* The whole path of the model, the containers included, as the engines
+     read it, or [None] if the solver does not give it: the
+     counterexample is genuine all the same, and the one of the engine is
+     reported. Reading the values of every state variable at every step is
+     a query of its own, on which the solver may fail, die or reach its
+     timeout: the solver is then [lost], and not used again. Any other
+     exception, the wall clock timeout first of all, is not about the
+     query and goes on unwinding, as in [loop]. *)
+  let lost = ref false in
+  let path_of_model solver =
+    try
+      let model =
+        SMTSolver.get_var_values
+          ~array_limit:(`Omit SMTSolver.max_array_elements)
+          solver
+          (TransSys.get_state_var_bounds sys)
+          (TransSys.vars_of_bounds sys Numeral.zero k)
+      in
+      Some
+        (Model.path_from_model (TransSys.state_vars sys) model k
+         |> Model.path_to_list)
+    with
+    | SMTSolver.Timeout ->
+      (* The solver was killed on its timeout, the instance is gone *)
+      round_solver := None ;
+      lost := true ;
+      None
+    | SMTSolver.Unknown | SMTSolver.Killed | SMTSolver.Died _
+    | SMTSolver.Exiting | Failure _ | Invalid_argument _ | Not_found
+    | Unix.Unix_error _ | End_of_file | Sys_error _ as e ->
+      KEvent.log L_debug
+        "Reading the counterexample to %s from the model failed: %s" prop
+        (Printexc.to_string e) ;
+      lost := true ;
+      None
+  in
   let rec loop n =
     if n = 0 then `Undecided else
     let observed = observed () in
@@ -687,21 +737,25 @@ let outcome ?(abstracted = false) sys prop cex =
          sending it the whole system again *)
       try
         SMTSolver.check_sat_and_get_term_values solver
-          (fun _ values -> `Sat values)
+          (fun solver values ->
+             (* The model of a genuine counterexample is read before the
+                pop, which discards it *)
+             match (try new_calls values with Exit -> None) with
+             | Some [] ->
+               `Genuine (if with_path then path_of_model solver else None)
+             | calls -> `Sat calls)
           (fun _ -> `Unsat)
           observed
       with SMTSolver.Unknown -> `Unknown
     in
-    if kept then SMTSolver.pop solver else drop_round_solver () ;
+    if kept && not !lost then SMTSolver.pop solver else drop_round_solver () ;
     match outcome with
     | `Unknown -> `Undecided
-    | `Unsat -> `Result false
-    | `Sat values ->
-      match (try new_calls values with Exit -> None) with
-      | None -> `Undecided
-      | Some [] -> `Result true
-      | Some calls ->
-        if List.for_all settle calls then loop (n - 1) else `Undecided
+    | `Unsat -> `Spurious
+    | `Genuine path -> `Genuine path
+    | `Sat None -> `Undecided
+    | `Sat (Some calls) ->
+      if List.for_all settle calls then loop (n - 1) else `Undecided
   in
   let result =
     try loop max_evaluation_rounds with
@@ -730,11 +784,14 @@ let outcome ?(abstracted = false) sys prop cex =
 
 (* The recursive functions the counterexample to the property may be
    spurious for: a cutoff of theirs is reached, and the counterexample is
-   not known to be genuine *)
+   not known to be genuine. A genuine counterexample is given back, with
+   the values the functions have for the calls past the unrollings it
+   executes, if the solver gave them. *)
 let suspect sys prop cex =
   match TransSys.cutoffs_reached sys cex with
-  | [] -> []
+  | [] -> `Genuine cex
   | reached ->
+    let reached = `Reached reached in
     (* The functions are all to be unrolled further already: whether the
        counterexample is spurious or not, the engines run again on the
        system with them unrolled, and a genuine counterexample is found
@@ -742,7 +799,8 @@ let suspect sys prop cex =
        is a solver process to start: a round that falsifies a hundred
        properties on their first counterexample would otherwise put a
        hundred queries to as many solvers before it ends. *)
-    if List.for_all (fun f -> Scope.Set.mem f !requested_functions) reached
+    let `Reached functions = reached in
+    if List.for_all (fun f -> Scope.Set.mem f !requested_functions) functions
     then reached
     (* A function the supervisor has no definition of, because it is not
        definable or the solver does not take recursive definitions, cannot
@@ -750,13 +808,18 @@ let suspect sys prop cex =
        unrollings is never known to be genuine *)
     else
       let evaluable = TransSys.evaluable_functions sys in
-      if not (List.for_all (fun f -> List.exists (Scope.equal f) evaluable) reached)
+      if not (List.for_all (fun f -> List.exists (Scope.equal f) evaluable) functions)
       then reached
       else if not (within_budgets ()) then reached
       else
-        match counted (fun () -> outcome sys prop cex) with
-        | `Result true -> []
-        | `Result false | `Undecided -> reached
+        (* A system that leaves out the finiteness constraints of some
+           containers gives no path known to have them finite: the
+           counterexample, which the supervisor made finite (see
+           [InvarManager]), is reported as it is *)
+        let with_path = not (TransSys.omits_finiteness sys) in
+        match counted (fun () -> outcome ~with_path sys prop cex) with
+        | `Genuine path -> `Genuine (Option.value path ~default:cex)
+        | `Spurious | `Undecided -> reached
 
 (* Run [f] with a round solver, an evaluator and tables of facts of its own,
    for a system other than the one of the round, whose symbols the round's
@@ -794,48 +857,115 @@ let isolated f =
       evaluator_started := saved_evaluator_started)
     f
 
-let check_abstractions ~sliced sys prop cex =
-  if Flags.Contracts.compositional ()
-  && Flags.modular ()
-  && Flags.Contracts.refinement ()
-  && TransSys.abstracted_instances sys = []
-  then
+let check_abstractions ~sliced ~at_end sys prop cex =
+  let refining =
+    Flags.Contracts.compositional ()
+    && Flags.modular ()
+    && Flags.Contracts.refinement ()
+  in
+  match TransSys.abstracted_instances sys with
+  | [] ->
     (* No recursive function is abstracted by its contract in the system,
        sliced as it is to what the properties depend on: refining one
        cannot change what the counterexample relies on *)
-    genuine_props := SSet.add prop !genuine_props
-  else if Flags.Contracts.compositional ()
-  && Flags.modular ()
-  && Flags.Contracts.refinement ()
-  && within_budgets ()
-  then (
-    let outcome =
-      counted
-        (fun () ->
-           (* A counterexample shown spurious only failed with values of
-              the calls that the functions do not have: the values they do
-              have, evaluated on the way, are kept for the refinements of
-              the system (see [Analysis.info.learned]). They are taken from
-              the facts of the check, before [isolated] restores those of
-              the round. *)
-           let check sys =
-             let outcome = outcome ~abstracted:true sys prop cex in
-             ( if outcome = `Result false
-               && Flags.Contracts.rec_learn_values () then
-                 Facts.iter (Facts.replace learned) facts ) ;
-             outcome
-           in
-           (* On the system sliced to the property, the counterexample only
-              executes the calls the property depends on, or an assertion
-              or an assumption does: a call it executes on the whole
-              system, but that cannot change the answer, would leave it
-              undecided if it cannot be evaluated *)
-           match sliced () with
-           | Some sliced_sys -> isolated (fun () -> check sliced_sys)
-           | None -> check sys)
+    if refining then genuine_props := SSet.add prop !genuine_props ;
+    `Report
+  | instances ->
+    (* The functions whose contract the counterexample may rely on, those
+       with an abstracted instance in the system sliced to the property,
+       and where each stands in its refinement. When none of them can be
+       refined further, a counterexample not shown genuine may rely on
+       outputs the functions do not have, and no further analysis can rule
+       it out: the property is left unknown rather than reported falsified
+       by a counterexample that may well be spurious, as for a cutoff at
+       the limit (see [request]).
+
+       A termination check is never left unknown that way: it is stated
+       over the arguments of a recursive call, which the contract of the
+       callee does not constrain, the constraints of the call being
+       guarded by the checks (see [LustreTransSys]). Its counterexample is
+       checked when refining, as refining another function its arguments
+       depend on may rule it out, and reported otherwise.
+
+       The instances of the sliced system are among those of the system:
+       when none of the functions of the latter is at its end, none of
+       the former is, and the system is not sliced for nothing. *)
+    let termination_check =
+      match TransSys.property_of_name sys prop with
+      | { Property.prop_source = Property.TerminationCheck _ } -> true
+      | _ -> false
+      | exception Not_found -> false
     in
-    if outcome = `Result true then
-      genuine_props := SSet.add prop !genuine_props)
+    let ends =
+      if termination_check
+      || List.for_all (fun (f, _, _, _) -> at_end f = None) instances
+      then []
+      else
+        (match sliced () with Some sliced_sys -> sliced_sys | None -> sys)
+        |> TransSys.abstracted_instances
+        |> List.fold_left
+          (fun acc (f, _, _, _) ->
+             if List.exists (fun (g, _) -> Scope.equal f g) acc then acc
+             else (f, at_end f) :: acc)
+          []
+    in
+    let ends =
+      if ends <> [] && List.for_all (fun (_, e) -> e <> None) ends then
+        Some (List.map (fun (f, e) -> f, Option.get e) ends)
+      else None
+    in
+    let give_up ends =
+      exhausted := SSet.add prop !exhausted ;
+      let unreported =
+        List.filter
+          (fun (f, _) -> not (Scope.Set.mem f !reported_abstracted))
+          ends
+      in
+      reported_abstracted :=
+        List.fold_left
+          (fun s (f, _) -> Scope.Set.add f s)
+          !reported_abstracted unreported ;
+      `Give_up unreported
+    in
+    if (refining || ends <> None) && within_budgets () then (
+      let outcome =
+        counted
+          (fun () ->
+             (* A counterexample shown spurious only failed with values of
+                the calls that the functions do not have: the values they
+                do have, evaluated on the way, are kept for the refinements
+                of the system (see [Analysis.info.learned]). They are taken
+                from the facts of the check, before [isolated] restores
+                those of the round. *)
+             let check sys =
+               let outcome =
+                 outcome ~abstracted:true ~with_path:false sys prop cex
+               in
+               ( if outcome = `Spurious
+                 && refining
+                 && Flags.Contracts.rec_learn_values () then
+                   Facts.iter (Facts.replace learned) facts ) ;
+               outcome
+             in
+             (* On the system sliced to the property, the counterexample
+                only executes the calls the property depends on, or an
+                assertion or an assumption does: a call it executes on the
+                whole system, but that cannot change the answer, would
+                leave it undecided if it cannot be evaluated *)
+             match sliced () with
+             | Some sliced_sys -> isolated (fun () -> check sliced_sys)
+             | None -> check sys)
+      in
+      match outcome, ends with
+      | `Genuine _, _ ->
+        if refining then genuine_props := SSet.add prop !genuine_props ;
+        `Report
+      | (`Spurious | `Undecided), Some ends -> give_up ends
+      | (`Spurious | `Undecided), None -> `Report)
+    else
+      match ends with
+      | Some ends -> give_up ends
+      | None -> `Report
 
 let genuine_properties () = SSet.elements !genuine_props
 

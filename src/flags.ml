@@ -425,15 +425,22 @@ module Smt = struct
   let set_yices2_smt2models b = yices2_smt2models := b
   let yices2_smt2models () = !yices2_smt2models
 
+  (* Until the version of cvc5 shows it computes the value of a variable
+     defined as an undecided quantified formula, keep the variable *)
+  let cvc5_keep_quantified_vars = ref true
+  let set_cvc5_keep_quantified_vars b = cvc5_keep_quantified_vars := b
+  let cvc5_keep_quantified_vars () = !cvc5_keep_quantified_vars
+
   (* Activates logging of SMT interactions. *)
   let trace_default = false
   let trace = ref trace_default
   let _ = add_spec
     "--smt_trace"
-    (Arg.Set trace)
+    (bool_arg trace)
     (fun fmt ->
       Format.fprintf fmt
-        "@[<v>Write all SMT commands to files@]"
+        "@[<v>Write all SMT commands to files@ Default: %a@]"
+        fmt_bool trace_default
     )
   let set_trace b = trace := b
   let trace () = !trace
@@ -1359,13 +1366,19 @@ module Contracts = struct
       Format.fprintf fmt
       "@[<v>\
         Maximum number of instances of recursive functions the unrolling@ \
-        of the functions may create in a system, outside of compositional@ \
-        analyses. A function whose body makes several recursive calls,@ \
-        or calls other recursive functions, has the instances multiplied@ \
-        at every unrolling; no function is unrolled further when the next@ \
-        unrolling is expected to exceed <int> instances, and the@ \
-        properties whose counterexamples reach their recursive calls are@ \
-        left unknown, as at the limit set with --rec_unrollings@ \
+        of the functions may create in a system. It applies to the@ \
+        functions whose recursive calls past the unrollings are left@ \
+        unconstrained: in a non-compositional analysis, every function not@ \
+        declared opaque, and in a compositional one, a function with no@ \
+        contract to abstract it with, or declared transparent. It does not@ \
+        bound the refinements of a compositional and modular analysis,@ \
+        which only --rec_unrollings bounds. A function whose body makes@ \
+        several recursive calls, or calls other recursive functions, has@ \
+        the instances multiplied at every unrolling; no function is@ \
+        unrolled further when the next unrolling is expected to exceed@ \
+        <int> instances, and the properties whose counterexamples reach@ \
+        their recursive calls are left unknown, as at the limit set with@ \
+        --rec_unrollings.@ \
         Default: %d\
       @]"
       rec_instances_default
@@ -2215,10 +2228,11 @@ module Arrays = struct
     recdef := b;
     match Smt.solver () with
     | `cvc5_SMTLIB -> ()
+    | _ when not b -> ()
     | _ ->
-      raise (Arg.Bad 
+      raise (Arg.Bad
                "Recursive encoding of arrays can only be used with cvc5. \
-                Use the flag --smtsolver cvc5")  
+                Use the flag --smt_solver cvc5")
 
   let _ = add_spec
     "--arrays_rec"
@@ -4232,14 +4246,17 @@ let support_new_bv_cast_operators () = !support_new_bv_cast_operators'
 
 let solver_dependent_actions solver =
 
-  let get_version cmd =
+  (* Run [bin] with the single argument [arg] and extract the version from
+     its output. The command is quoted, as the path of the binary may
+     contain spaces or other characters special to the shell. *)
+  let get_version bin arg =
     let get_rev output idx =
       int_of_string (Str.matched_group idx output)
     in
     let version_re =
       Str.regexp "\\([0-9]+\\)\\.\\([0-9]+\\)\\.\\([0-9]+\\)"
     in
-    let output = syscall cmd in
+    let output = syscall (Filename.quote_command bin [arg]) in
     try
       let _ = Str.search_forward version_re output 0 in
       let major_rev = get_rev output 1 in
@@ -4251,8 +4268,7 @@ let solver_dependent_actions solver =
 
   match solver with
   | `MathSAT_SMTLIB -> (
-    let cmd = Format.asprintf "%s -version" (Smt.mathsat_bin ()) in
-    match get_version cmd with
+    match get_version (Smt.mathsat_bin ()) "-version" with
     | Some (major_rev, minor_rev, patch_rev) ->
       if major_rev < 5 || (major_rev = 5 && (minor_rev < 5 || (minor_rev = 5 && patch_rev < 4)))  then (
         if Smt.check_sat_assume () then (
@@ -4282,8 +4298,7 @@ let solver_dependent_actions solver =
     )
   )
   | `Z3_SMTLIB -> (
-    let cmd = Format.asprintf "%s -version" (Smt.z3_bin ()) in
-    match get_version cmd with
+    match get_version (Smt.z3_bin ()) "-version" with
     | Some (major_rev, minor_rev, patch_rev) ->
       if major_rev < 4 || (major_rev = 4 && minor_rev < 6) then (
         if Smt.check_sat_assume () then (
@@ -4297,8 +4312,7 @@ let solver_dependent_actions solver =
     | None -> Log.log L_warn "Couldn't determine Z3 version"
   )
   | `Yices2_SMTLIB -> (
-    let cmd = Format.asprintf "%s --version" (Smt.yices2smt2_bin ()) in
-    match get_version cmd with
+    match get_version (Smt.yices2smt2_bin ()) "--version" with
     | Some (major_rev, minor_rev, patch_rev) ->
       if major_rev < 2 || (major_rev = 2 && minor_rev < 6) then (
         let actions = [] in
@@ -4331,8 +4345,7 @@ let solver_dependent_actions solver =
     | None -> Log.log L_warn "Couldn't determine Yices 2 version"
   )
   | `cvc5_SMTLIB -> (
-    let cmd = Format.asprintf "%s --version" (Smt.cvc5_bin ()) in
-    match get_version cmd with
+    match get_version (Smt.cvc5_bin ()) "--version" with
     | None ->
         let msg = "Couldn't determine cvc5 version" in
         (* An error, as the run ends on it *)
@@ -4349,17 +4362,13 @@ let solver_dependent_actions solver =
           raise (UnsupportedSolver msg)
         ) ;
         if
-          Certif.proof () && not (
-            (major == 1 && minor == 3 && patch >=2 )
-            ||
-            (major == 1 && minor > 3) 
-            ||
-            (major > 1)
-          )
+          (* The proofs must match the CPC signatures that
+             proofs/get-ethos-checker downloads, those of cvc5 1.5.0 *)
+          Certif.proof () && not (major > 1 || (major = 1 && minor >= 5))
         then (
           let msg =
             Format.sprintf
-              "CPC proof production requires cvc5 >= 1.3.2. Found \
+              "CPC proof production requires cvc5 >= 1.5.0. Found \
                version: %d.%d.%d"
               major minor patch
           in
@@ -4368,6 +4377,12 @@ let solver_dependent_actions solver =
         if (major > 1) ||
            (major = 1 && (minor > 3 || (minor = 3 && patch >= 0)))
         then support_new_bv_cast_operators' := true;
+        (* From 1.3.1 on, get-value computes the value of an undecided
+           quantified formula with a subsolver (cvc5/cvc5#12002) *)
+        Smt.set_cvc5_keep_quantified_vars (
+          not ((major > 1) ||
+               (major = 1 && (minor > 3 || (minor = 3 && patch >= 1))))
+        );
   )
   | _ -> ()
 

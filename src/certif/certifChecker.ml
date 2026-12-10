@@ -2921,7 +2921,8 @@ let z3_cmd = "z3 -smt2 -in"
 let cvc5_cmd = "cvc5 --lang=smt2 --incremental --ext-rew-prep=use --full-saturate-quant"
 let yices2_cmd = "yices-smt2 --incremental"
 
-let goto_cert_dir="cd $(dirname \"$(which \"$0\")\")\n"
+(* Quoted, as the directory of the certificates may contain spaces *)
+let goto_cert_dir="cd \"$(dirname \"$(which \"$0\")\")\"\n"
 
 let select_solver_script =
   Format.sprintf
@@ -2957,21 +2958,44 @@ let fecc_checker_script =
   "cat FECC_prelude.smt2 observer_sys.smt2 FECC.smt2 | $solver"
 
 
-let certify_observer filename name =
-  KEvent.log L_note "@{<b>Generating %s certificate@}" name;
-  let cmd_l =
+(* Run Kind 2 again, with the same command-line options, on the input file
+   [filename], and return its exit code.
+
+   With a structured output format (XML or JSON), the second run writes a
+   complete document of its own, which must not end up inside the document
+   of this run. Its standard output is therefore saved to a file next to
+   [filename] instead. *)
+let rerun_kind2 filename =
+  let args =
     Array.to_list Sys.argv
+    |> List.tl
     |> List.filter (fun s -> s <> (Flags.input_file ()))
   in
-
+  let out_file =
+    match KEvent.get_log_format () with
+    | KEvent.F_pt | KEvent.F_relay -> None
+    | KEvent.F_xml -> Some (filename ^ ".xml")
+    | KEvent.F_json | KEvent.F_ijson -> Some (filename ^ ".json")
+  in
   let cmd =
-    asprintf "%a %s"
-      (pp_print_list pp_print_string " ") cmd_l
-      filename
+    Filename.quote_command ?stdout:out_file Sys.argv.(0) (args @ [filename])
   in
   Debug.certif "Second run with: %s" cmd;
+  (* Flush pending output so that it comes before the output of the second
+     run when they share the standard output *)
+  Format.pp_print_flush Format.std_formatter ();
+  flush stdout;
+  let code = Sys.command cmd in
+  (match out_file with
+   | Some out ->
+     KEvent.log L_note "Output of Kind 2 on %s written to %s" filename out
+   | None -> ());
+  code
 
-  match Sys.command cmd with
+let certify_observer filename name =
+  KEvent.log L_note "@{<b>Generating %s certificate@}" name;
+
+  match rerun_kind2 filename with
   | 0 | 20 as c ->
     KEvent.log L_note
       "Success generating %s certificate (return code %d)" name c
@@ -3099,11 +3123,11 @@ let generate_all_proofs uid input sys =
         (cert_inv)
       
       with e ->
-        Printf.printf "Failed\n";
+        KEvent.log L_error "Failed to generate split certificates";
         KEvent.stat Stat.[ (certif_stats_title, certif_stats) ];
         raise e
     in
-    Format.printf "Generating proof...\n\n";
+    KEvent.log L_note "Generating proof...";
     Proof.construct_kind_2_proof proof_dirname cert_inv.base cert_inv.induction cert_inv.implication cert_inv.k;
      let gen_frontend =
       if InputSystem.is_lustre_input input then
@@ -3120,30 +3144,21 @@ let generate_all_proofs uid input sys =
     in
 
     let rerun_kind2_on_fec dirname =
-       let cmd_l =
-          Array.to_list Sys.argv
-          |> List.filter (fun s -> s <> (Flags.input_file ()))
-        in
-      let cmd =
-          asprintf "%a %s"
-            (pp_print_list pp_print_string " ") cmd_l
-            (Filename.concat dirname "FEC.kind2")
-        in
-      match Sys.command cmd with
+      match rerun_kind2 (Filename.concat dirname "FEC.kind2") with
       | 0 | 20 -> ()
       | c -> failwith ("FEC Kind2 run failed: " ^ string_of_int c)
     in
 
-    if gen_frontend then 
+    if gen_frontend then
     rerun_kind2_on_fec base_dirname else ();
-    Printf.printf "Generated split certificates\n";
+    KEvent.log L_note "Generated split certificates";
   end
 else begin
 
   let frontend_inv =
     generate_frontend_certificates sys certif_dirname
   in
-  Format.printf "Generating frontend proof...\n\n";
+  KEvent.log L_note "Generating frontend proof...";
   Proof.construct_frontend_proof
     proof_dirname
     frontend_inv.base
@@ -3151,7 +3166,7 @@ else begin
     frontend_inv.implication
     frontend_inv.k;
 
-  Format.printf "Generating safety proof...\n\n";
+  KEvent.log L_note "Generating safety proof...";
   Proof.construct_safety_proof proof_dirname;
   KEvent.stat Stat.[certif_stats_title, certif_stats];
 

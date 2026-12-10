@@ -1,0 +1,8 @@
+type Nat = subtype { n: int | n >= 0 };
+type R = struct { f: Nat };
+const a: R^0 = (R { f = 0 - 1 })^0;
+node N(x: int) returns (y: int);
+let
+  y = x;
+  check y = x;
+tel

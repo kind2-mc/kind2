@@ -177,12 +177,36 @@ val var_is_iboracle: HString.t -> bool
    results of a call statement (see lustreNameCalls.ml). *)
 val discarded_output : string
 
+(** Suffix of the fresh constants holding the subtype obligation of a record or
+    constructor expression met where an ascription is not allowed *)
+val const_subtype_check : string
+
+(** Checks if a variable name is the AST name of a subtype-check constant,
+    ['<n>_gsubtype'] or ['<n>_gsubtype_<x>'] *)
+val var_is_const_subtype_check : HString.t -> bool
+
+(** The declaration a global subtype-check constant ['<n>_gsubtype_<x>'] carries
+    the obligation of, for reporting its analysis under a name the user wrote *)
+val const_subtype_check_source : HString.t -> HString.t option
+
 (** Suffix of the fresh locals holding the value of an array comprehension *)
 val array_comprehension : string
 
 (** Checks if a variable name is the AST name of the local of an array
     comprehension, ['<n>_gcomp'] *)
 val var_is_array_comprehension: HString.t -> bool
+
+(** Segment of the fresh locals that carry the refinement-type obligation of a
+    node-local constant defined by an array comprehension *)
+val comprehension_const_check : string
+
+(** Checks if a variable name is the AST name of the local carrying the
+    obligation of a constant defined by a comprehension, ['<n>_gcompck_<x>'] *)
+val var_is_comprehension_const_check : HString.t -> bool
+
+(** The constant a local ['<n>_gcompck_<x>'] carries the obligation of, for
+    reporting that obligation over the name the user wrote *)
+val comprehension_const_check_source : HString.t -> HString.t option
 
 (** Checks if a variable name is the AST name of a discarded call-statement
     result, ['<n>_discard'] *)

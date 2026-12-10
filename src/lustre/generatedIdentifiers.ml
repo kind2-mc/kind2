@@ -264,6 +264,30 @@ let match_scrutinee = "mscrut"
    passes below must not exempt from the checks a user variable must meet. *)
 let var_is_match_scrutinee = is_generated_ast_name match_scrutinee
 
+(* String constant used in lustreGenNodes.ml as the suffix of the fresh
+   constants that hold the subtype obligation of a record or constructor
+   expression met where an ascription is not allowed: '4_gsubtype' for one
+   declared inside a node, '4_gsubtype_K' for a global one, where K is the
+   declaration it comes from. *)
+let const_subtype_check = "gsubtype"
+
+(* Checks if a variable name is the AST name of a subtype-check constant,
+   '<n>_gsubtype' or '<n>_gsubtype_<x>', as opposed to a user name such as
+   'my_gsubtype'. *)
+let var_is_const_subtype_check var =
+  match String.split_on_char '_' (HString.string_of_hstring var) with
+  | n :: segment :: _ -> is_numeral n && segment = const_subtype_check
+  | [] | [_] -> false
+
+(* The declaration a global subtype-check constant '<n>_gsubtype_<x>' carries
+   the obligation of. A global constant becomes its own analysis target, so
+   that analysis is reported under the name the user wrote. *)
+let const_subtype_check_source var =
+  match String.split_on_char '_' (HString.string_of_hstring var) with
+  | n :: segment :: (_ :: _ as source) when is_numeral n && segment = const_subtype_check ->
+    Some (HString.mk_hstring (String.concat "_" source))
+  | _ -> None
+
 (* String constant used in lustreDesugarArrayComprehensions.ml as the suffix of
    the fresh locals holding the value of an array comprehension
    (e.g. '4_gcomp'). *)
@@ -274,6 +298,30 @@ let array_comprehension = "gcomp"
    [LustreNodeGen.mk_ident] has moved the number to an index ('gcomp_<n>'),
    does not match. *)
 let var_is_array_comprehension = is_generated_ast_name array_comprehension
+
+(* String constant used in lustreDesugarArrayComprehensions.ml as a segment of
+   the fresh locals that carry the refinement-type obligation of a node-local
+   constant defined by an array comprehension, whose declaration the inlining
+   of that constant removes: '4_gcompck_C' for the constant C. These locals are
+   read nowhere and invisible (Kind 2 generated). *)
+let comprehension_const_check = "gcompck"
+
+(* Checks if a variable name is the AST name of the local carrying the
+   obligation of a constant defined by a comprehension, '<n>_gcompck_<x>', as
+   opposed to a user name such as 'my_gcompck'. *)
+let var_is_comprehension_const_check var =
+  match String.split_on_char '_' (HString.string_of_hstring var) with
+  | n :: segment :: _ -> is_numeral n && segment = comprehension_const_check
+  | [] | [_] -> false
+
+(* The constant a local '<n>_gcompck_<x>' carries the obligation of, to report
+   that obligation over the name the user wrote rather than the generated one. *)
+let comprehension_const_check_source var =
+  match String.split_on_char '_' (HString.string_of_hstring var) with
+  | n :: segment :: (_ :: _ as source)
+    when is_numeral n && segment = comprehension_const_check ->
+    Some (HString.mk_hstring (String.concat "_" source))
+  | _ -> None
 
 (* Checks if a variable name is the AST name of a 'last'-operator local,
    '<n>_glast_<x>' or '<n>_glast_init_<x>' (see lustreDesugarLast.ml). The

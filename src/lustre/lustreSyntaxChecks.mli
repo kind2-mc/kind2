@@ -35,6 +35,7 @@ type error_kind = Unknown of string
   | QuantifiedVariableInNodeArgument of HString.t * HString.t
   | QuantifiedPatternVariableInNodeArgument of HString.t * HString.t * HString.t
   | SymbolicArrayIndexInNodeArgument of HString.t * HString.t
+  | ArrayIndexRangeTooLargeInNodeArgument of HString.t * HString.t
   | SymbolicArrayIndexInRestart of HString.t
   | QuantifiedVariableInLazyGuardedNodeCall of HString.t * HString.t
   | SymbolicArrayIndexInLazyGuardedNodeCall of HString.t * HString.t
@@ -44,6 +45,8 @@ type error_kind = Unknown of string
   | QuantifiedPatternVariableInTemporalBranch of HString.t * HString.t
   | QuantifiedVariableInTypeAscription of HString.t 
   | SymbolicArrayIndexInTypeAscription of HString.t 
+  | QuantifiedVariableInAnyOp of HString.t * string
+  | QuantifiedPatternVariableInAnyOp of HString.t * HString.t * string
   | IllegalNodeCall of (HString.t * string)
   | IllegalAnyOp of string
   | NodeCallInConstant of HString.t
@@ -112,7 +115,8 @@ val syntax_check : LA.t -> (([> warning] list * LA.t), [> error]) result
     [inlinable_funcs] nor in [uf_callable_funcs], the recursive functions a
     call applied to quantified variables is compiled to an application of
     (see {!LustreUserFunctions.uf_callable_functions}). Both sets are those
-    the normalizer is given. *)
+    the normalizer is given. It reports no warnings: those of the checks it
+    reruns were reported by {!syntax_check}. *)
 val no_quant_vars_in_calls_to_non_inlinable_funcs :
   TypeCheckerContext.tc_context -> NodeId.Set.t -> NodeId.Set.t -> LA.t ->
-  ([> warning ] list, [> error]) result
+  (unit, [> error]) result

@@ -1,0 +1,7 @@
+type R<T> = struct { f: T };
+node N(x: int) returns (y: int);
+(*@contract
+  const k: bool = forall (i: int) (R@<subtype { w: int | w >= i + 1 }> { f = 0 }).f = 0;
+  guarantee y = x;
+*)
+let y = x; tel

@@ -1,0 +1,2 @@
+type W<T> = struct { f: subtype { w: int | w >= 1 } };
+type A<U> = int^((W@<U> { f = 0 }).f);

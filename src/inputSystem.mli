@@ -54,6 +54,10 @@ val read_input_moxi :
     order. *)
 val ordered_scopes_of : 'a t -> Scope.t list
 
+(** Returns all the systems of an input system, the subsystems of the main
+    ones included, whether they are analyzed or not *)
+val all_subsystems : 'a t -> 'a SubSystem.t list
+
 val analyzable_subsystems : 'a t -> 'a SubSystem.t list
 
 (** Returns the analysis param for [top] that abstracts all its abstractable

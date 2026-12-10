@@ -1,6 +1,0 @@
-const k: int = 7;
-
-node main (p: subtype { k: int | (any { x: int | x = k }) > 0 }) returns (y: int);
-let
-  y = p;
-tel

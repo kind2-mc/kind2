@@ -1,0 +1,7 @@
+type Nat = subtype { n: int | n >= 0 };
+node N(x: int) returns (y: bool);
+const C: Nat^2 = [0, 0];
+let
+  y = C[0] >= 0;
+  --%PROPERTY y;
+tel

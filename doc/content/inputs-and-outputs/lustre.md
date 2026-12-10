@@ -783,10 +783,11 @@ tel
 For an integer measure, Kind 2 generates two proof obligations per recursive
 call and verifies them like any other property: the measure must be bounded
 below by `0`, and it must strictly decrease (lexicographically, for tuples)
-from caller to callee. The analysis of the function itself, in a modular
-analysis (`--modular true`), verifies them for every recursive call of the
-function, whether or not a property or a guarantee depends on the call, and
-whether or not the function has a contract.
+from caller to callee. The analysis of the function itself verifies them
+for every recursive call of the function, whether or not a property or a
+guarantee depends on the call, and whether or not the function has a
+contract. That analysis runs for the main system in any analysis, and for
+every function in a modular analysis (`--modular true`).
 
 Note the use of `when ... then ... else` rather than plain `if ... then ... else`:
 in Lustre, both branches of an `if` are part of the expression's definition
@@ -861,6 +862,20 @@ decrease, so it is always rejected.
 
 ### How recursive functions are analyzed
 
+For a model with recursive functions, a compositional and modular analysis
+(`--compositional true --modular true`) is recommended. The analysis of each
+function proves its termination checks, and its contract by induction over
+the recursion; the callers then use the contract, and a call is unrolled step
+by step only when the contract is not enough to prove their properties. A
+compositional analysis that is not modular trusts the contracts and the
+termination of the functions that the main system calls, and may report
+counterexamples that rely on a contract weaker than the function. A
+non-compositional analysis only unrolls the functions, and cannot prove a
+property that holds only by induction over the recursion. This only helps
+for the functions that have a contract: a function without one is unrolled
+in every analysis. A modular analysis also runs an analysis for every node
+and function, which takes longer.
+
 Kind 2 unrolls the definition of a recursive function a bounded number of
 times: a call to the function is expanded to its body, and so are the
 recursive calls inside that body, up to a number of unrollings; what the
@@ -916,6 +931,23 @@ the callers), or declared `transparent`, is unrolled with its recursive calls
 left unconstrained, as above, while an `opaque` function is always abstracted
 by its contract.
 
+Within the recursive group of the function, the guarantees of an abstracted
+call are assumed only when the termination checks of the call hold, and the
+checks remain properties to prove. A call from another node or function is
+abstracted like a call to any other node with a contract: its guarantees are
+assumed with no such condition, so they are trusted, as is the termination
+of the function. Only the analysis of the function itself proves both. It
+runs for every function in a modular analysis (`--modular true`), and for
+the main system in any analysis. A compositional analysis that is not
+modular therefore checks neither the contract nor the termination of a
+function that the main system calls, and reports no termination check for
+it. A
+guarantee that only a non-terminating definition satisfies can then prove
+the properties of the caller. For example, `r = 1 + Loop(n)` with
+`decreases n` and `guarantee r > 0` proves `Loop(x) > 0` in the caller.
+Running the analysis modularly proves or falsifies the termination checks
+and the contract of `Loop` as well.
+
 In the analysis of the function itself, which proves its contract, the body
 is unrolled once before the recursive calls are abstracted by the contract.
 A guarantee may hold without following from the guarantees of the calls one
@@ -952,6 +984,21 @@ have, or cannot be checked in time; and the other callees are refined as
 before. A check such as `Fact(4) = 25` is then falsified in the first
 analysis of the caller, which is not analyzed again up to the limit.
 
+No refinement can rule out a counterexample once the recursive functions it
+relies on cannot be refined further: those unrolled `--rec_unrollings` times
+already in the refinements of a caller, and those of the recursive group of
+the function whose contract is being proved, whose recursive calls keep the
+contract as their induction hypothesis. If the check does not show such a
+counterexample genuine, either because it is spurious or because it cannot
+be decided in time, the property is left unknown rather than falsified, and
+Kind 2 says so. This applies whether or not the analysis is compositional,
+so it covers an `opaque` function as well. A guarantee such as `r >= 0` for
+`Alt` is then unknown with one unrolling, not falsified, and the warning
+points to `--rec_contract_unrollings`. A guarantee that is false is
+falsified only when the check shows a counterexample genuine. A check can
+fail to settle a counterexample whose arguments are large, such as
+`Alt(32286)`, and the property is left unknown then.
+
 When the check shows the counterexample spurious, the property cannot fail
 with the values the functions have, and the values of the calls it
 evaluated are not lost: those of the functions proved terminating (see
@@ -969,7 +1016,7 @@ of its own, and gives it to the solver of the analysis, whether the contract
 abstracts the function or not. A function is proved terminating when its own
 analysis proved the termination checks of each of its recursive calls, or
 its measure is an ADT one, and so is every recursive function it calls. Only
-a modular analysis runs the analyses of the functions themselves, so in any
+a modular analysis runs the analyses of the functions a node calls, so in any
 other analysis the termination of a function is not known, and a call to it
 is left to its unrolling. In a compositional and modular analysis,
 `Fact(4) = 24` is then proved in the first analysis of the caller, although
@@ -985,6 +1032,22 @@ unrollings than `--rec_unrollings` allows, such as `Sum(20)` for a `Sum`
 that recurses down to 0, is then proved rather than left unknown. A call
 whose value cannot be computed in time, or is not unique, is left as it
 was.
+
+The table below summarizes when each option bounding the unrollings takes
+effect. "Abstracted" refers to a function that has a contract to abstract it
+with, or one declared `opaque`. A function without such a contract, or one
+declared `transparent`, is "unrolled" in every analysis. Its column is the one
+of a non-compositional analysis, whatever the value of `--compositional`.
+
+| Option (default) | Non-compositional, or function unrolled | Compositional, not modular, function abstracted | Compositional and modular, function abstracted |
+| --- | --- | --- | --- |
+| `--rec_unrollings` (2) | How many times the function is unrolled within the analysis of a caller. A property whose counterexamples still reach a call past the unrollings is left unknown. | No effect. The call is abstracted by the contract and never refined, so a counterexample that relies on the contract is reported as found. | How many times the caller is refined, each time with the body unrolled once more (each refinement is a new analysis). A property not proved at the limit is left unknown, unless a counterexample is shown genuine. |
+| `--rec_instances` (100) | Stops the unrolling early when the next one is expected to create more instances than this. The properties are then left unknown, as at the limit. | No effect. | No effect on the refinements, which only `--rec_unrollings` bounds. |
+| `--rec_contract_unrollings` (1) | No effect, except for an `opaque` function in a modular analysis, or one that is the main system, as in the last column. | No effect: the analysis of the function itself is not run, unless the function is the main system, as in the last column. | How many times the body is unrolled in the analysis of the function itself, before its recursive calls are abstracted by its contract. |
+| `--rec_learn_values` (true) | No effect. | No effect. | Whether the values of the calls evaluated in checking a spurious counterexample are given to the refinements of the caller. |
+
+In a modular analysis, a call at constant arguments to a function proved
+terminating is evaluated, as described above, whatever these limits.
 
 A call to a recursive function may be applied to a quantified variable (see
 the [limitations]({{< relref "/inputs-and-outputs/arrays#limitations" >}})

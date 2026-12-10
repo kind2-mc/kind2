@@ -1,0 +1,7 @@
+type R = struct { f: subtype { w: int | w >= 100 } };
+node imported M(x: int; z: subtype { v: int | v >= (R { f = x }).f }) returns (y: int);
+node N(x: int) returns (y: int);
+let
+  y = M(x, x);
+  check y = y;
+tel

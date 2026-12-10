@@ -3,8 +3,9 @@
 -- is refined: Fact is unrolled once, its recursive call abstracted by the
 -- contract, which does not give the check either, as Fact(0) is abstract;
 -- then twice, which does, as Fact(0) is then the body. With a limit of one
--- unrolling (--rec_unrollings 1), there is no second refinement and the
--- check stays falsified.
+-- unrolling (--rec_unrollings 1), there is no second refinement, and the
+-- check is left unknown: its counterexamples rely on the contract for
+-- Fact(0), and are not genuine.
 --
 -- The argument of the call is an input, which the check fixes, rather than
 -- a constant: a call at constant arguments would be evaluated, Fact being

@@ -53,6 +53,7 @@ module AH = LustreAstHelpers
 module Chk = LustreTypeChecker
 module Ctx = TypeCheckerContext
 module GI = GeneratedIdentifiers
+module LCF = LustreConstantsToFunctions
 
 let (let*) = R.(>>=)
 
@@ -62,6 +63,7 @@ type error_kind =
   | BoundVariableInComprehension of HString.t
   | UnsupportedComprehensionPosition of string
   | ComprehensionConstantIn of HString.t * string
+  | ComprehensionInRefinedConstruction
 
 let error_message = function
   | BoundVariableInComprehension v ->
@@ -74,6 +76,10 @@ let error_message = function
     "The constant '" ^ HString.string_of_hstring c
     ^ "', whose definition contains an array comprehension, cannot be used in "
     ^ where
+  | ComprehensionInRefinedConstruction ->
+    "An array comprehension is not allowed in a record or constructor \
+     expression whose field types contain a refinement type, where a constant \
+     expression is expected"
 
 type error = [
   | `LustreDesugarArrayComprehensionsError of Lib.position * error_kind
@@ -104,10 +110,15 @@ let mk_fresh_var () =
   let prefix = HString.mk_hstring (string_of_int !i) in
   HString.concat2 prefix (HString.mk_hstring ("_" ^ GI.array_comprehension))
 
-(** An index variable of the element-wise definition of a ghost variable *)
-let mk_fresh_index () =
+(** The local that carries the refinement-type obligation of the node-local
+    constant [id], whose declaration the inlining of comprehension constants
+    removes. [id] is kept in the name so that the obligation is reported over
+    the constant the user wrote *)
+let mk_fresh_const_check id =
   i := !i + 1;
-  HString.mk_hstring (string_of_int !i ^ "_gidx")
+  HString.mk_hstring
+    (string_of_int !i ^ "_" ^ GI.comprehension_const_check ^ "_"
+     ^ HString.string_of_hstring id)
 
 (** The lowering of the comprehensions of a node body or of a contract *)
 type lowering = {
@@ -425,15 +436,7 @@ let lower_contract ctx contract_id ((p, eqs) as contract) =
   in
   let ghosts = ref [] in
   let define p x ty ids extra_ids body =
-    (* The index variables are renamed apart, since the passes that follow
-       do not see them bound in the right-hand side of a ghost variable, as
-       they do in an array definition of a node *)
-    let ids' = List.map (fun _ -> mk_fresh_index ()) ids in
-    let body =
-      List.fold_left2 (fun e i i' -> AH.substitute_naive i (A.Ident (p, i')) e)
-        body ids ids'
-    in
-    let lhs = A.GhostArrayDef (p, (p, x, ty), ids' @ extra_ids) in
+    let lhs = A.GhostArrayDef (p, (p, x, ty), ids @ extra_ids) in
     ghosts := A.GhostVars (p, lhs, body) :: !ghosts
   in
   let mode = Lower { scope_id = contract_id; ctx; lowered = []; define } in
@@ -565,24 +568,64 @@ let desugar_array_comprehensions ctx decls =
 let has_comprehension e =
   match lower (Reject "") e with Ok _ -> false | Error _ -> true
 
+(** Whether a type mentions one of the type parameters [ps] of a node *)
+let rec ty_mentions_params ps ty =
+  let r = ty_mentions_params ps in
+  match ty with
+  | A.UserType (_, tys, id) ->
+    List.exists (HString.equal id) ps || List.exists r tys
+  | A.AbstractType (_, id) -> List.exists (HString.equal id) ps
+  | A.TupleType (_, tys) | A.GroupType (_, tys) -> List.exists r tys
+  | A.RecordType (_, _, tis) -> List.exists (fun (_, _, ty) -> r ty) tis
+  | A.ArrayType (_, (ty, _)) | A.Set (_, _, ty) -> r ty
+  | A.Map (_, _, ty1, ty2) | A.TArr (_, ty1, ty2) -> r ty1 || r ty2
+  | A.RefinementType (_, (_, _, ty), _) -> r ty
+  | A.ADT (_, _, cons) ->
+    List.exists (fun (_, flds) -> List.exists (fun (_, ty) -> r ty) flds) cons
+  | A.History _ | A.Bool _ | A.Int _ | A.Real _
+  | A.UBitVector _ | A.SBitVector _ | A.EnumType _ -> false
+
 (** Split the constant declarations [decls] into those defined by an
     expression that contains a comprehension, possibly through the
     constants of [sigma], and the others. The definitions of the former,
-    with the constants of [sigma] replaced, extend [sigma]. *)
-let split_constants sigma decl_of decls =
-  List.fold_left (fun (sigma, kept) decl ->
-    match decl_of decl with
-    | Some (id, e) ->
-      let e = AH.apply_subst_in_expr sigma e in
-      if has_comprehension e then (sigma @ [(id, e)], kept)
-      else (sigma, decl :: kept)
-    | None -> (sigma, decl :: kept)
-  ) (sigma, []) decls
-  |> fun (sigma, kept) -> sigma, List.rev kept
+    with the constants of [sigma] replaced, extend [sigma]. A removed
+    declaration whose declared type satisfies [needs_carrier] is also
+    returned, since that declaration is the only source of the obligation
+    of a refinement type in it, which a carrier must take over (see
+    [inline_comprehension_constants]). *)
+let split_constants needs_carrier sigma decl_of decls =
+  (* The declared type of the constant that carries the obligation of a
+     construction is what yields that obligation, so replacing its definition
+     with its uses would drop it *)
+  let check_carrier pos id =
+    if GI.var_is_const_subtype_check id then
+      mk_error pos ComprehensionInRefinedConstruction
+    else R.ok ()
+  in
+  let* sigma, kept, carriers =
+    R.seq_chain (fun (sigma, kept, carriers) decl ->
+      match decl_of decl with
+      | Some (span, id, e, ty) ->
+        let e = AH.apply_subst_in_expr sigma e in
+        if has_comprehension e then
+          let* () = check_carrier span.A.start_pos id in
+          let carriers = match ty with
+            | Some ty when needs_carrier ty -> carriers @ [(span, id, ty, e)]
+            | Some _ | None -> carriers
+          in
+          R.ok (sigma @ [(id, e)], kept, carriers)
+        else R.ok (sigma, decl :: kept, carriers)
+      | None -> R.ok (sigma, decl :: kept, carriers)
+    ) (sigma, [], []) decls
+  in
+  R.ok (sigma, List.rev kept, carriers)
 
-let const_def = function
-  | A.UntypedConst (_, id, e) | A.TypedConst (_, id, e, _) -> Some (id, e)
+let const_def span = function
+  | A.UntypedConst (_, id, e) -> Some (span, id, e, None)
+  | A.TypedConst (_, id, e, ty) -> Some (span, id, e, Some ty)
   | A.FreeConst _ -> None
+
+let span_of_pos pos = A.{ start_pos = pos; end_pos = pos }
 
 (** Fail if the variables [vars] of an item at [pos] include a constant of
     [sigma], which cannot be inlined there *)
@@ -649,7 +692,7 @@ let subst_contract sigma (p, eqs) =
     | A.AssumptionVars _ as eq -> eq
   ) eqs)
 
-let subst_node sigma (node_id, ext, opac, nps, cctds, ctds, nlds, nis, co) =
+let subst_node ctx sigma (node_id, ext, opac, nps, cctds, ctds, nlds, nis, co) =
   let params =
     List.map (fun (_, i, _, _, _) -> i) cctds @ List.map (fun (_, i, _, _) -> i) ctds
   in
@@ -661,9 +704,19 @@ let subst_node sigma (node_id, ext, opac, nps, cctds, ctds, nlds, nis, co) =
     | A.NodeConstDecl _ -> None) nlds
   in
   let sigma = unshadowed sigma local_vars in
-  let sigma, nlds =
-    split_constants sigma
-      (function A.NodeConstDecl (_, c) -> const_def c | A.NodeVarDecl _ -> None)
+  (* A node's type parameters stand for abstract types here, so whether the
+     declared type of a local constant carries a refinement is settled only
+     once the node is instantiated: a carrier is declared whenever it might *)
+  let node_ctx = lazy (Chk.add_full_node_ctx ctx node_id nps cctds ctds nlds) in
+  let needs_carrier ty =
+    ty_mentions_params nps ty
+    || Ctx.type_contains_ref (Lazy.force node_ctx) ty
+  in
+  let* sigma, nlds, carriers =
+    split_constants needs_carrier sigma
+      (function
+        | A.NodeConstDecl (p, c) -> const_def (span_of_pos p) c
+        | A.NodeVarDecl _ -> None)
       nlds
   in
   let types =
@@ -673,6 +726,7 @@ let subst_node sigma (node_id, ext, opac, nps, cctds, ctds, nlds, nis, co) =
       | A.NodeVarDecl (p, (_, _, ty, _)) -> Some (p, ty)
       | A.NodeConstDecl (p, (A.FreeConst (_, _, ty) | A.TypedConst (_, _, _, ty))) -> Some (p, ty)
       | A.NodeConstDecl (_, A.UntypedConst _) -> None) nlds
+    @ List.map (fun (s, _, ty, _) -> (s.A.start_pos, ty)) carriers
   in
   let* () =
     R.seq_ (List.map (fun (p, ty) -> check_type_mentions_inlined sigma p ty) types)
@@ -689,12 +743,37 @@ let subst_node sigma (node_id, ext, opac, nps, cctds, ctds, nlds, nis, co) =
     | Some c -> let* c = subst_contract sigma c in R.ok (Some c)
     | None -> R.ok None
   in
-  R.ok (node_id, ext, opac, nps, cctds, ctds, nlds, nis, co)
+  (* The removed declaration is the only source of the obligation of its
+     declared type, so a fresh local of that type, defined by the same
+     expression, takes it over, under the parameters and assumptions of the node *)
+  let carrier_decls, carrier_eqs =
+    List.map (fun (s, id, ty, e) ->
+      let p = s.A.start_pos in
+      let x = mk_fresh_const_check id in
+      A.NodeVarDecl (p, (p, x, ty, A.ClockTrue)),
+      A.Body (A.Equation (p, A.StructDef (p, [A.SingleIdent (p, x)]), e))
+    ) carriers
+    |> List.split
+  in
+  R.ok (node_id, ext, opac, nps, cctds, ctds,
+        nlds @ carrier_decls, nis @ carrier_eqs, co)
 
-let inline_comprehension_constants consts decls =
-  let sigma, consts =
-    split_constants []
-      (function A.ConstDecl (_, c) -> const_def c | _ -> None)
+(** The function that carries the refinement-type obligation of a removed
+    global constant. It is built where the declarations are removed, which is
+    after the nodes are type checked, so it is type checked here on its own, in
+    a throwaway context where the constant it replaces is gone *)
+let const_carrier_func ctx (s, id, ty, e) =
+  let ctx', func = LCF.defined_constant_function ctx s id ty e in
+  (* Both bindings of the constant have to go, or declaring the output of the
+     function at its name is a redeclaration *)
+  let check_ctx = Ctx.remove_ty (Ctx.remove_const ctx id) id in
+  let* _ = Chk.type_check_infer_nodes_and_contracts check_ctx [func] in
+  R.ok (ctx', func)
+
+let inline_comprehension_constants ctx consts decls =
+  let* sigma, consts, carriers =
+    split_constants (Ctx.type_contains_ref ctx) []
+      (function A.ConstDecl (s, c) -> const_def s c | _ -> None)
       consts
   in
   let* () =
@@ -706,10 +785,14 @@ let inline_comprehension_constants consts decls =
       | _ -> R.ok ()
     ) consts)
   in
+  let* () =
+    R.seq_ (List.map (fun (s, _, ty, _) ->
+      check_type_mentions_inlined sigma s.A.start_pos ty) carriers)
+  in
   let* decls =
     seq_map (function
-      | A.NodeDecl (s, d) -> let* d = subst_node sigma d in R.ok (A.NodeDecl (s, d))
-      | A.FuncDecl (s, d, a) -> let* d = subst_node sigma d in R.ok (A.FuncDecl (s, d, a))
+      | A.NodeDecl (s, d) -> let* d = subst_node ctx sigma d in R.ok (A.NodeDecl (s, d))
+      | A.FuncDecl (s, d, a) -> let* d = subst_node ctx sigma d in R.ok (A.FuncDecl (s, d, a))
       | A.ContractNodeDecl (s, (id, ps, ins, outs, c)) ->
         let params =
           List.map (fun (_, i, _, _, _) -> i) ins @ List.map (fun (_, i, _, _) -> i) outs
@@ -724,4 +807,12 @@ let inline_comprehension_constants consts decls =
       | d -> R.ok d
     ) decls
   in
-  R.ok (consts, decls)
+  (* The carriers of the removed global constants go with the nodes, so that
+     the comprehensions in their definitions are lowered as any other *)
+  let* ctx, carrier_funcs =
+    R.seq_chain (fun (ctx, acc) carrier ->
+      let* ctx, func = const_carrier_func ctx carrier in
+      R.ok (ctx, acc @ [func])
+    ) (ctx, []) carriers
+  in
+  R.ok (ctx, consts, decls @ carrier_funcs)

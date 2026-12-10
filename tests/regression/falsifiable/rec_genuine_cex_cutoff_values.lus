@@ -1,0 +1,22 @@
+-- The counterexample reaches the call of max past the unrollings, max(22, [3])
+-- with the default limit, which the engines give any value. It is genuine, as
+-- max(22, [2, 2, 3]) = 22, and the one reported has the values of max: m = 22.
+
+datatype IntList = Nil | Cons (head: int, tail: IntList) ;
+
+function rec max (n: int; l: IntList) returns (m: int);
+(*@contract
+  decreases l ;
+*)
+let
+  m = match l with
+       | Nil : n
+       | Cons (h, t) : if h > max(n, t) then h else max(n, t)
+      end ;
+tel
+
+node top (n: int; l: IntList) returns (m: int) ;
+let
+  m = max(n, l) ;
+  check "C4" (n = 22 and l = Cons(2, Cons(2, Cons(3, Nil)))) => m = 3 ;
+tel
