@@ -2803,17 +2803,11 @@ let cutoffs_reached t cex =
    a recursive function unrolled further (see [Kind2Flow]), which has fewer
    behaviors, so what holds of [from] holds of [into]; the instances of
    recursive functions carry fresh scopes in every system, so their state
-   variables, and the invariants over them, are not carried over. *)
+   variables, and the invariants over them, are not carried over. When
+   certifying, neither is a result whose certificate is over such variables:
+   the certificate of an invariant may be the conjunction of the invariants
+   proved with it, over other variables than its own. *)
 let transfer_results ~from ~into =
-  from.properties |> List.iter (fun { P.prop_name ; P.prop_status } ->
-    try
-      match prop_status with
-      | P.PropUnknown -> ()
-      | P.PropInvariant cert ->
-        set_prop_invariant into prop_name cert ;
-        add_invariant into (get_prop_term into prop_name) cert false |> ignore
-      | status -> set_prop_status into prop_name status
-    with PropertyNotFound _ -> ()) ;
   let svars = SVS.of_list into.state_vars in
   (* The symbols [into] declares or defines: the predicates of its systems,
      the functions they apply and the recursive functions they define. An
@@ -2838,9 +2832,21 @@ let transfer_results ~from ~into =
     |> SVS.for_all (fun sv -> StateVar.is_const sv || SVS.mem sv svars)
     && UfSymbol.UfSymbolSet.subset (Term.uf_symbols_of_term inv) symbols
   in
+  let certifying = Flags.Certif.certif () || Flags.Certif.proof () in
+  let known_cert (_, cert) = not certifying || known cert in
+  from.properties |> List.iter (fun { P.prop_name ; P.prop_status } ->
+    try
+      match prop_status with
+      | P.PropUnknown -> ()
+      | P.PropInvariant cert when known_cert cert ->
+        set_prop_invariant into prop_name cert ;
+        add_invariant into (get_prop_term into prop_name) cert false |> ignore
+      | P.PropInvariant _ -> ()
+      | status -> set_prop_status into prop_name status
+    with PropertyNotFound _ -> ()) ;
   let carry two_state inv =
     match Invs.find from.invariants inv with
-    | Some cert when known inv ->
+    | Some cert when known inv && known_cert cert ->
       if two_state then Invs.add_ts into.invariants inv cert
       else Invs.add_os into.invariants inv cert
     | _ -> ()
