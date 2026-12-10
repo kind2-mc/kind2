@@ -1913,7 +1913,7 @@ let pp_print_stream_prop_json node ppf state_var =
 
   | N.Input ->
     Format.fprintf ppf "\"class\" : \"input\",@,";
-    (* Flag constant inputs so clients can keep them fixed over time *)
+    (* Flag constant inputs to differentiate them from regular inputs *)
     if StateVar.is_const state_var then
       Format.fprintf ppf "\"constant\" : true,@,"
 
