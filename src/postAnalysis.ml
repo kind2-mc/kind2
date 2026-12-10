@@ -943,6 +943,10 @@ let run i_sys top analyze results =
     | Failure msg -> (
       KEvent.log L_fatal "Failure: %s" msg
     )
+    | CertifChecker.CouldNotProve err -> (
+      KEvent.log L_fatal "Caught CertifChecker.CouldNotProve in \
+        post-analysis treatment: @[%t@]" err
+    )
     | _ -> (
       KEvent.log L_fatal
         "Caught %s in post-analysis treatment."
