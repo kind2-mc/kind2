@@ -2803,10 +2803,11 @@ let cutoffs_reached t cex =
    a recursive function unrolled further (see [Kind2Flow]), which has fewer
    behaviors, so what holds of [from] holds of [into]; the instances of
    recursive functions carry fresh scopes in every system, so their state
-   variables, and the invariants over them, are not carried over. When
-   certifying, neither is a result whose certificate is over such variables:
-   the certificate of an invariant may be the conjunction of the invariants
-   proved with it, over other variables than its own. *)
+   variables, and the invariants over them, are not carried over. Neither
+   is a result whose certificate is over such variables: the certificate of
+   an invariant may be the conjunction of the invariants proved with it,
+   over other variables than its own, and certificates are read by
+   certification, but also by --print_invs and IVC. *)
 let transfer_results ~from ~into =
   let svars = SVS.of_list into.state_vars in
   (* The symbols [into] declares or defines: the predicates of its systems,
@@ -2832,8 +2833,7 @@ let transfer_results ~from ~into =
     |> SVS.for_all (fun sv -> StateVar.is_const sv || SVS.mem sv svars)
     && UfSymbol.UfSymbolSet.subset (Term.uf_symbols_of_term inv) symbols
   in
-  let certifying = Flags.Certif.certif () || Flags.Certif.proof () in
-  let known_cert (_, cert) = not certifying || known cert in
+  let known_cert (_, cert) = known cert in
   from.properties |> List.iter (fun { P.prop_name ; P.prop_status } ->
     try
       match prop_status with
