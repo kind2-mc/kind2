@@ -38,6 +38,12 @@ let cvc5_proof_args () =
       "--full-saturate-quant";
       "--dump-proofs";
       "--proof-format-mode=cpc";
+      (* From cvc5 1.5.0 on, a define-fun with arguments is, by default,
+         justified in CPC proofs by a universally quantified formula,
+         assumed like an assertion. The Safety CPC proof expects each
+         subproof to assume its query only, and the definitions to be
+         [define]s it can share between subproofs. *)
+      "--no-proof-define-fun-quant";
     ]
   in
   List.rev args
@@ -140,19 +146,58 @@ let normalize_step = function
   | sexpr -> sexpr
 
 
-let get_proof_defs (proof : cpc_step list) =
-  let rec aux (acc_global_defs, acc_steps) = function
-    | sexpr :: tl when is_global_def sexpr ->
-        aux (translate_sort_decl sexpr :: acc_global_defs, acc_steps) tl
-    | sexpr :: tl when is_local_def sexpr ->
-        aux (acc_global_defs, sexpr :: acc_steps) tl
-     | sexpr :: tl ->
-        let sexpr = normalize_step sexpr in
-        aux (acc_global_defs, sexpr :: acc_steps) tl
-    | [] ->
-        (List.rev acc_global_defs, List.rev acc_steps)
+(* The commands of [cmds] that satisfy [keep], with the local definitions
+   ([@t1], [@t2], ...) that they refer to, directly or not, in order.
+
+   cvc5 (from 1.5.0 on) writes a global definition in terms of the local
+   ones before it, as in [(define I1 () @t22)], where it used to write a
+   [let] in the definition. The local definitions are kept rather than
+   expanded, which would turn the shared subterms of a definition into
+   copies of them. A subproof may reuse their names: Ethos allows a name to
+   be defined again, and a definition refers to the terms that the names in
+   it stand for when it is read. *)
+let with_local_deps keep (cmds : cpc_step list) =
+  let cmds = Array.of_list cmds in
+  (* Index of the command that last defined each local name so far *)
+  let binding = HString.HStringHashtbl.create 97 in
+  (* Indexes of the local definitions each command refers to *)
+  let deps = Array.make (Array.length cmds) [] in
+  Array.iteri
+    (fun i cmd ->
+      let rec refs acc = function
+        | HS.Atom a -> (
+          match HString.HStringHashtbl.find_opt binding a with
+          | Some j -> j :: acc
+          | None -> acc)
+        | HS.List l -> List.fold_left refs acc l
+      in
+      match cmd with
+      | HS.List (kw :: HS.Atom name :: rest) ->
+        deps.(i) <- List.fold_left refs [] (kw :: rest);
+        if is_local_def cmd then HString.HStringHashtbl.replace binding name i
+      | sexpr -> deps.(i) <- refs [] sexpr)
+    cmds;
+  let needed = Array.make (Array.length cmds) false in
+  let rec mark i =
+    if not needed.(i) then (
+      needed.(i) <- true;
+      List.iter mark deps.(i))
   in
-  aux ([], []) proof
+  Array.iteri (fun i cmd -> if keep cmd then mark i) cmds;
+  Array.to_list cmds |> List.filteri (fun i _ -> needed.(i))
+
+(* The global definitions of [proof], in a header that the subproofs share,
+   with the local definitions they refer to, and the commands of [proof]
+   other than its global definitions *)
+let get_proof_defs (proof : cpc_step list) =
+  let defs = with_local_deps is_global_def proof |> List.map translate_sort_decl in
+  let steps =
+    List.filter_map
+      (fun sexpr ->
+        if is_global_def sexpr then None else Some (normalize_step sexpr))
+      proof
+  in
+  defs, steps
 
 
 let is_jkind_name (s : HString.t) =
@@ -512,8 +557,23 @@ let parse_cpc_file (filename : string) : cpc_step list =
     let frontend_proof = parse_cpc_file (dirname^"/" ^ frontend_proofname_cpc) in
 
     let (defs, frontend_steps) = get_proof_defs frontend_proof  in
-    let (_, jkind_defs) = factor_jkind_defs defs in 
-    let trimmed_jkind_defs = remove_kind_2_defs jkind_defs in
+    let (_, jkind_defs) = factor_jkind_defs defs in
+    let jkind_global_names = HString.HStringHashtbl.create 97 in
+    remove_kind_2_defs jkind_defs |> List.iter (function
+      | HS.List (_ :: HS.Atom name :: _) as d when is_global_def d ->
+        HString.HStringHashtbl.replace jkind_global_names name ()
+      | _ -> ());
+    (* The local definitions that the JKind definitions refer to may come
+       before the first of them *)
+    let trimmed_jkind_defs =
+      with_local_deps
+        (function
+          | HS.List (_ :: HS.Atom name :: _) as d ->
+            is_global_def d
+            && HString.HStringHashtbl.mem jkind_global_names name
+          | _ -> false)
+        defs
+    in
     let frontend_proof = trimmed_jkind_defs @ frontend_steps in
       let final_steps = [
           (mk_hardcoded_step "proof_obs");

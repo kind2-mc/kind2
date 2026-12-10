@@ -30,7 +30,7 @@ one certifying the faithfulness of the translation from the Lustre input model
 to the internal encoding, and another one certifying the invariance of the
 input properties for the internal encoding of the input system. These
 certificates are checked by cvc5, then turned into
-[CPC (Cooperating Proof Calculus)](https://cvc5.github.io/docs/cvc5-1.3.2/proofs/output_cpc.html)
+[CPC (Cooperating Proof Calculus)](https://cvc5.github.io/docs/cvc5-1.5.0/proofs/output_cpc.html)
 proof objects by collecting cvc5's own proofs and assembling them to form an overall
 Safety CPC proof that can be efficiently verified by the Ethos proof checker.
 
@@ -78,7 +78,7 @@ installed on their machine (together with a suitable version of Java).
 SMT-LIB 2 certificates do not require anything additional except for an SMT
 solver to check the certificates.
 
-Safety proof production requires cvc5 (the binary can be specified
+Safety proof production requires cvc5 1.5.0 or later (the binary can be specified
 with `--cvc5_bin`),
 the Eunoia signatures
 for [CPC proofs](https://github.com/cvc5/cvc5/blob/main/proofs/eo/cpc),
