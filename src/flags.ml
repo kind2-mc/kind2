@@ -4362,17 +4362,13 @@ let solver_dependent_actions solver =
           raise (UnsupportedSolver msg)
         ) ;
         if
-          Certif.proof () && not (
-            (major == 1 && minor == 3 && patch >=2 )
-            ||
-            (major == 1 && minor > 3) 
-            ||
-            (major > 1)
-          )
+          (* The proofs must match the CPC signatures that
+             proofs/get-ethos-checker downloads, those of cvc5 1.5.0 *)
+          Certif.proof () && not (major > 1 || (major = 1 && minor >= 5))
         then (
           let msg =
             Format.sprintf
-              "CPC proof production requires cvc5 >= 1.3.2. Found \
+              "CPC proof production requires cvc5 >= 1.5.0. Found \
                version: %d.%d.%d"
               major minor patch
           in
