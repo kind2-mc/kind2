@@ -683,6 +683,9 @@
                 "class": {
                     "enum": ["input", "output", "local", "ghost", "constant"]
                 },
+                "constant": {
+                    "type": "boolean"
+                },
                 "instantValues": {
                     "type": "array",
                     "items": {

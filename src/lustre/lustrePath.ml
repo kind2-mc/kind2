@@ -1221,7 +1221,9 @@ let rec reconstruct_adt_at_step model bindings adt_map step root_index type_name
 
 (* Reconstruct original ADT constructor values from hidden disc+payload fields.
    Returns one adt_stream per top-level ADT variable; nested ADT fields are
-   embedded in the parent's value string rather than returned separately. *)
+   embedded in the parent's value string rather than returned separately.
+   Each stream is [(name, is_const, step_strings)], where [is_const] tells
+   whether the variable is a constant (taken from its discriminant). *)
 let adt_streams_from_bindings (adt_map : G.adt_map) model node bindings =
   if G.HStringMap.is_empty adt_map then []
   else
@@ -1266,16 +1268,16 @@ let adt_streams_from_bindings (adt_map : G.adt_map) model node bindings =
         reconstruct_adt_at_step model bindings adt_map step root_index type_name disc_sv
       ) in
       if step_strings = [] then None
-      else Some (user_stream_name root_name, step_strings)
+      else Some (user_stream_name root_name, StateVar.is_const disc_sv, step_strings)
     ) disc_entries
 
 (* Print a section combining regular streams and ADT-reconstructed string streams.
    Both kinds are printed together under a single section header. *)
 let pp_print_mixed_section_pt ident_width val_width sect ppf (streams, adt_streams) =
-  let val_width = List.fold_left (fun w (_, vals) ->
+  let val_width = List.fold_left (fun w (_, _, vals) ->
     List.fold_left (fun w s -> max w (String.length s)) w vals
   ) val_width adt_streams in
-  let pp_adt_stream ppf (name, vals) =
+  let pp_adt_stream ppf (name, _, vals) =
     Format.fprintf ppf "@[<hov %d>@{<blue_b>%-*s@} %a@]"
       (ident_width + 1) ident_width name
       (pp_print_list (fun ppf s -> Format.fprintf ppf "%*s" val_width s) "@ ") vals
@@ -1919,7 +1921,11 @@ let pp_print_stream_prop_json node ppf state_var =
 
   match N.get_state_var_source node state_var with
 
-  | N.Input -> Format.fprintf ppf "\"class\" : \"input\",@,"
+  | N.Input ->
+    Format.fprintf ppf "\"class\" : \"input\",@,";
+    (* Flag constant inputs to differentiate them from regular inputs *)
+    if StateVar.is_const state_var then
+      Format.fprintf ppf "\"constant\" : true,@,"
 
   | N.Output -> Format.fprintf ppf "\"class\" : \"output\",@,"
 
@@ -2133,12 +2139,16 @@ let pp_print_stream_json node model clock ppf (index, state_var) =
   with Not_found -> assert false
 
 (* Print one reconstructed ADT stream as a JSON stream object. *)
-let pp_adt_stream_json clock class_str ppf (name, step_strings) =
+let pp_adt_stream_json clock class_str ppf (name, is_const, step_strings) =
   let values = clock_filter clock step_strings in
   Format.fprintf ppf
     "@,{@[<v 1>@,\"name\" : \"%a\",@,\"type\" : \"adt\",@,\"class\" : \"%s\",@,\
-     \"instantValues\" :%t@]@,}"
+     %t\"instantValues\" :%t@]@,}"
     pp_print_name_json name class_str
+    (fun ppf ->
+      (* Flag constant inputs, as pp_print_stream_prop_json does for others *)
+      if class_str = "input" && is_const then
+        Format.fprintf ppf "\"constant\" : true,@,")
     (fun ppf ->
       if values = [] then Format.fprintf ppf " []"
       else

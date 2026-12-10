@@ -1,0 +1,9 @@
+-- Constant and non-constant inputs, of an ADT type and of a scalar type.
+-- In JSON output, exactly the constant ones carry "constant" : true.
+datatype D = A (val1: int) | B (val2: int);
+
+node main(const c: D; const k: int; d: D; i: int) returns (ok: bool);
+let
+  ok = c = A(i) or d = B(k) or k > i;
+  check ok;
+tel
