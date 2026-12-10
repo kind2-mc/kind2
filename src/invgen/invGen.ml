@@ -312,7 +312,17 @@ module Make (Graph : GraphSig) : Out = struct
           (List.length trivial)
           (pp_print_list fmt_term "@ ") non_trivial
     ) ;
-    List.map (fun i -> i, (Numeral.to_int k + 1, i)) non_trivial
+    (* The step query assumes all its candidates together, so an invariant
+       it finds is (k+1)-inductive only together with the others it found,
+       the trivial ones included: those are pruned from what is communicated,
+       not from the induction. The certificate of each is their conjunction.
+       Certifying each by itself left out the trivial invariants it relied
+       on, and the conjunction of the certificates of the system could then
+       be not inductive (#1929). *)
+    let cert =
+      Numeral.to_int k + 1, Term.mk_and (non_trivial @ trivial)
+    in
+    List.map (fun i -> i, cert) non_trivial
     |> communicate_invariants top_sys sys_map two_state sys
 
 
