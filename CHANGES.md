@@ -1,4 +1,4 @@
-# Unreleased
+# Kind 2 v4.0.0
 
 New features:
 - [Algebraic datatypes](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/algebraic-datatypes/): recursive and polymorphic ADTs, constructors, testers and selectors, ADTs over abstract types, and `match` with nested patterns plus exhaustiveness and redundancy checks. Every selector use gets a proof obligation.

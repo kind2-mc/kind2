@@ -4,7 +4,7 @@ let package_name = "kind2"
    the version of Kind 2, and is set by hand *)
 let kmoxi_version = "v0.1.0"
 
-let base_version = "v3.0.0"
+let base_version = "v4.0.0"
 
 let version =
   (match Build_info.V1.version () with

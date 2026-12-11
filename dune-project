@@ -10,6 +10,7 @@
 
 (package
  (name kind2)
+ (version 4.0.0)
  (synopsis
    "Multi-engine, parallel, SMT-based automatic model checker for safety properties of Lustre programs")
  (description "Kind 2 is an open-source, multi-engine, SMT-based automatic model checker for safety properties of finite-state
