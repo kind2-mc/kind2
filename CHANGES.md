@@ -14,10 +14,6 @@ New features:
 - New option `-ijson` for printing [incremental JSON output](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/machine-readable-output/#incremental-json-format).
 - New option `--print_container_limit` that limits how many elements of an array are printed in the terminal. Current default `5`; use `-1` to print all elements.
 
-Infrastructure:
-- ZeroMQ and process forking have been replaced with OCaml 5 domains.
-- Kind 2 now builds and runs natively on Windows.
-
 Improvements:
 - [Array accesses and updates](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/arrays/#out-of-bounds-accesses) now generate proof obligations.
 - Fixes:
@@ -35,6 +31,11 @@ Breaking changes:
 - The `--smt_trace` option now takes a boolean value.
 - Candidate properties that Kind 2 generates for itself no longer appear in the output.
 - The `--check_subproperties` option takes a new value, `relevant`, and no longer depends on `--slice_nodes`.
+
+Changes:
+- Kind 2 now builds and runs natively on Windows.
+- Kind 2 now runs its verification engines in parallel using OCaml 5 domains rather than separate processes communicating through ZeroMQ. Building from source no longer requires ZeroMQ, but it does require OCaml 5.5.1 or later.
+
 
 # Kind 2 v3.0.0
 
