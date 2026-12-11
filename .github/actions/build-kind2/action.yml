@@ -33,6 +33,32 @@ runs:
       fi
       echo "::endgroup::"
 
+  # On macOS, setup-ocaml runs `brew install darcs mercurial`, which Kind 2
+  # does not need (they only serve opam pins from darcs/hg repositories).
+  # Homebrew no longer ships bottles for Intel macOS, so there darcs drags in a
+  # dozen formulae built from source and the step takes most of an hour.
+  # setup-ocaml has no option to skip it, so put a `brew` ahead of the real one
+  # on PATH that turns that exact command into a no-op and passes every other
+  # command through unchanged.
+  - name: Skip setup-ocaml's Homebrew packages (macOS)
+    if: runner.os == 'macOS'
+    shell: bash
+    run: |
+      set -euo pipefail
+      shim_dir="$RUNNER_TEMP/brew-shim"
+      mkdir -p "$shim_dir"
+      real_brew="$(command -v brew)"
+      cat > "$shim_dir/brew" <<EOF
+      #!/bin/bash
+      if [[ "\$*" == "install darcs mercurial" ]]; then
+        echo "brew shim: skipping 'brew install darcs mercurial'"
+        exit 0
+      fi
+      exec "$real_brew" "\$@"
+      EOF
+      chmod +x "$shim_dir/brew"
+      echo "$shim_dir" >> "$GITHUB_PATH"
+
   - name: Set up OCaml ${{ steps.ocaml-variant.outputs.tag }}
     uses: ocaml/setup-ocaml@v3
     with:
