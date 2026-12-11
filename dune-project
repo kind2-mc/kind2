@@ -1,4 +1,4 @@
-(lang dune 2.7)
+(lang dune 3.18)
 
 (name kind2)
 
@@ -19,6 +19,7 @@ and outputs for each property either a confirmation or a counterexample, i.e., a
 More advanced features include contract-based compositional verification, proof generation for proven properties, and contract-based test generation.")
  (homepage "https://kind.cs.uiowa.edu")
  (documentation "https://kind.cs.uiowa.edu/docs/main/user/")
+ (maintenance_intent "(any)")
  (depends
   (ocaml
    (>= 5.5.1))
@@ -41,6 +42,7 @@ More advanced features include contract-based compositional verification, proof 
  (synopsis "A model checker for the MoXI language based on Kind 2")
  (description "kMoXI is a model checker for the MoXI language that uses Kind 2 back-end technology for model checking")
  (homepage "https://kind.cs.uiowa.edu/")
+ (maintenance_intent "(any)")
  (depends
   (ocaml
    (>= 5.5.1))

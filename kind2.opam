@@ -16,7 +16,7 @@ doc: "https://kind.cs.uiowa.edu/docs/main/user/"
 bug-reports: "https://github.com/kind2-mc/kind2/issues"
 depends: [
   "ocaml" {>= "5.5.1"}
-  "dune" {>= "2.7"}
+  "dune" {>= "3.18"}
   "dune-build-info"
   "menhir" {>= "20181026"}
   "num"
@@ -39,3 +39,4 @@ build: [
   ]
 ]
 dev-repo: "git+https://github.com/kind2-mc/kind2.git"
+x-maintenance-intent: ["(any)"]
