@@ -75,7 +75,7 @@ Visit our [web interface](https://kind.cs.uiowa.edu/app/) to try Kind 2 from you
 
 ## Download
 
-If you use a Linux or a macOS computer, you can download an executable of the latest version
+If you use a Linux, macOS, or Windows computer, you can download an executable of the latest version
 of Kind 2 from [here](https://github.com/kind2-mc/kind2/releases/latest/).
 First make sure though that you have the required software described next.
 
@@ -83,7 +83,7 @@ First make sure though that you have the required software described next.
 
 To run Kind 2 the following software must be installed on your computer:
 
-- Linux or macOS, and
+- Linux, macOS, or Windows, and
 - a supported SMT solver
   - [Bitwuzla](https://bitwuzla.github.io/) (for inputs with only machine integers),
   - [cvc5](https://cvc5.github.io/),
@@ -103,13 +103,17 @@ the main solver (`--smt_solver Bitwuzla`), MathSAT as
 the interpolating solver (`--smt_itp_solver MathSAT`), and
 Z3 for performing quantifier elimination (`--smt_qe_solver Z3`).
 
+Kind 2 looks for the solvers in the directories of your `PATH` environment
+variable, unless you give their location with the options above
+(for instance, `--z3_bin`). On Windows, the solver executables end in `.exe`,
+and the MathSAT executable must stay in the same directory as the
+`mathsat.dll` and `gmp.dll` libraries it comes with.
+
 ## VS Code Extension
 
 You can also install our [extension](https://marketplace.visualstudio.com/items?itemName=kind2-mc.vscode-kind2)
 for Visual Studio Code which provides support for Kind 2. The extension contains
-Linux and macOS binaries for Kind 2 and Z3 ready to use. Windows is also supported
-through WSL2 (see [here](https://github.com/kind2-mc/vscode-kind2#windows-advanced)
-for more details).
+Linux, macOS, and Windows binaries for Kind 2 and Z3 ready to use.
 
 ## Docker
 
@@ -301,8 +305,7 @@ This builds and installs `bin/kmoxi`. `make test` builds it as well, and runs
 its tests with those of Kind 2.
 
 kMoXI has a version of its own, independent of that of Kind 2.
-`kmoxi --version` prints it with the Kind 2 build it comes from, for
-example `kMoXI v0.1.0 (Kind 2 v3.0.0-292-g700d64f)`.
+`kmoxi --version` prints it with the Kind 2 build it comes from.
 
 ### Usage
 

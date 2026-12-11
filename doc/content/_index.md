@@ -68,7 +68,7 @@ Visit our [web interface](https://kind.cs.uiowa.edu/app/) to try Kind 2 from you
 
 ## Download
 
-If you use a Linux or a macOS computer, you can download an executable of the latest version
+If you use a Linux, macOS, or Windows computer, you can download an executable of the latest version
 of Kind 2 from [here](https://github.com/kind2-mc/kind2/releases/latest/).
 First make sure though that you have the required software described next.
 
@@ -76,7 +76,7 @@ First make sure though that you have the required software described next.
 
 To run Kind 2 the following software must be installed on your computer:
 
-- Linux or macOS, and
+- Linux, macOS, or Windows, and
 - a supported SMT solver
   - [Bitwuzla](https://bitwuzla.github.io/) (for inputs with only machine integers),
   - [cvc5](https://cvc5.github.io/),
@@ -96,13 +96,17 @@ the main solver (`--smt_solver Bitwuzla`), MathSAT as
 the interpolating solver (`--smt_itp_solver MathSAT`), and
 Z3 for performing quantifier elimination (`--smt_qe_solver Z3`).
 
+Kind 2 looks for the solvers in the directories of your `PATH` environment
+variable, unless you give their location with the options above
+(for instance, `--z3_bin`). On Windows, the solver executables end in `.exe`,
+and the MathSAT executable must stay in the same directory as the
+`mathsat.dll` and `gmp.dll` libraries it comes with.
+
 ## VS Code Extension
 
 You can also install our [extension](https://marketplace.visualstudio.com/items?itemName=kind2-mc.vscode-kind2)
 for Visual Studio Code which provides support for Kind 2. The extension contains
-Linux and macOS binaries for Kind 2 and Z3 ready to use. Windows is also supported
-through WSL2 (see [here](https://github.com/kind2-mc/vscode-kind2#windows-advanced)
-for more details).
+Linux, macOS, and Windows binaries for Kind 2 and Z3 ready to use.
 
 ## Docker
 
@@ -270,6 +274,143 @@ dune install --sections=bin --prefix <DIR>
 to install the Kind 2 binary into `<DIR>/bin`.
 
 You need a supported SMT solver in your PATH environment variable when running `kind2`.
+
+## kMoXI
+
+kMoXI (`kmoxi`) is a model checker for [MoXI](https://doi.org/10.1007/978-3-031-66149-5_2),
+the Model eXchange Interlingua, a language for symbolic model checking of
+transition systems built on SMT-LIB. It is a second executable built from
+the Kind 2 sources: a MoXI front end on top of the engines of Kind 2
+(bounded model checking, k-induction, IC3 with quantifier elimination or
+with implicit abstraction, and invariant generation), which run in parallel
+on the transition system of the model.
+
+### Building
+
+kMoXI is not distributed with the Kind 2 releases or through OPAM; build it
+from a clone of this repository, with the same dependencies as Kind 2:
+
+``` bash
+make kmoxi
+```
+
+This builds and installs `bin/kmoxi`. `make test` builds it as well, and runs
+its tests with those of Kind 2.
+
+kMoXI has a version of its own, independent of that of Kind 2.
+`kmoxi --version` prints it with the Kind 2 build it comes from.
+
+### Usage
+
+``` bash
+kmoxi [options] model.moxi
+```
+
+A model declares its logic, defines one or more systems and checks the
+system `main` (or any other one) with a `check-system` command that names
+the conditions of its query. The answer is a MoXI `check-system-response`:
+`unsat` when no execution satisfies the query, with the inductive invariant
+that proves it as a certificate, or `sat`, with a witnessing trace:
+
+``` lisp
+(set-logic QF_LIA)
+(define-system counter
+  :input ((reset Bool))
+  :output ((c Int))
+  :init (= c 0)
+  :trans (= c' (ite reset 0 (+ c 1))))
+(check-system counter
+  :input ((reset Bool))
+  :output ((c Int))
+  :reachable (ten (= c 10))
+  :query (reach_ten (ten)))
+```
+
+```
+(check-system-response
+ :verbosity full
+ :query (reach_ten :result sat :model reach_ten_model :trace reach_ten_trace)
+ :trace (reach_ten_trace :prefix reach_ten_prefix)
+ :model (reach_ten_model ())
+ :trail
+   (reach_ten_prefix (
+                      (0 (reset false) (c 0)  (ten false) )
+                      (1 (reset false) (c 1)  (ten false) )
+                      ...
+                      (10 (reset false) (c 10)  (ten true) )
+                      )
+   )
+ )
+```
+
+The `:model` of a sat answer gives the values of the constants of the script,
+declared with `declare-const`, as a list of `define-fun` commands, as in the
+response to the SMT-LIB command `get-model`:
+`:model (q_model ((define-fun k () Int 2) (define-fun l () Int 3)))`. The list
+is empty if the script has no constants.
+
+The invariant of a certificate, `:certificate (q_cert :inv I :k k)`, is a
+term over the variables of the check, which the MoXI definition leaves the
+format of open. It is an SMT-LIB term, except that a variable of a
+subsystem instance is named by a qualified name: the path of the instances
+down to it, each name quoted on its own if needed and joined by `::`
+without spaces, as `C1::l` or `C1::|the sub|::l`. No SMT-LIB token contains
+`::` outside quotes, so the path is told apart from a variable `|C1::l|` of
+the check, and from a variable `|C::l|` of the instance `C1`. A variable of
+kMoXI's own encoding is named after an `@`, which SMT-LIB reserves for
+solvers: the one a reachability condition `r` is encoded by, `@r`, holds in
+the initial state and in each state whose predecessor does not satisfy `r`;
+in a query with several reachability conditions, `@held::r` holds in each
+state after one that satisfies `r` (or after a transition that does, if
+`r` uses next-state variables).
+A trail names the variables it shows the same way, and shows a reachability
+condition under the name `r` the check declares it with, which no variable
+of the check may have, rather than as `@r`. The trail of a query with
+several reachability conditions shows none of them.
+
+A `check-system` command may have several queries, which kMoXI answers in
+the order of the command. The queries with the same `:assumption`
+conditions and `:current` condition are properties of one system, which
+the engines analyze together. A `:current` condition replaces the initial
+condition (`:init`) of the checked system and of the systems it calls, but
+not their invariants (`:inv`).
+
+The exit code is 0 when the analysis completes, whatever the answer; it is
+3 when the model does not parse or type check, and `--only_parse true`
+stops after that check. Useful options, all shared with Kind 2:
+
+- `--timeout <seconds>`: wall-clock timeout of the analysis;
+- `--enable <engine>`: run only the given engines, for example
+  `--enable BMC --enable IND`;
+- `--smt_solver`, `--smt_itp_solver`, `--smt_qe_solver`: the main,
+  interpolating and quantifier-elimination solvers, with `--z3_bin`,
+  `--bitwuzla_bin`, `--mathsat_bin` and the like to locate them. Without
+  these, kMoXI picks them among the solvers it finds on the path as `kind2`
+  does, except that it prefers Bitwuzla as the main solver when the model
+  sets the logic `QF_BV`.
+
+`kmoxi --help` lists the options, and `kmoxi --help_of all` those of the
+engines.
+
+### Supported subset of MoXI
+
+kMoXI reads native MoXI (the S-expression syntax) with the logics `QF_BV`,
+`QF_ABV`, `QF_LIA`, `QF_ALIA`, `QF_LRA` and `QF_NIA`, and checks every
+model against the MoXI language definition before analyzing it. Its
+restrictions:
+
+- `:fairness` conditions (liveness queries) are not supported;
+- a `:queries` attribute with several queries is not supported when the
+  checked system or the conditions of its queries use declared constants
+  (`declare-const`), since its queries must agree on the values of the
+  constants; otherwise, its queries are answered as separate queries;
+- arrays are indexed by bit-vectors or integers, and their elements are not
+  of an enumeration sort;
+- the values of an enumeration sort (`declare-enum-sort`) stand for
+  integers, so a model with one needs a solver with integer arithmetic,
+  such as Z3, even in `QF_BV`;
+- uninterpreted sorts and functions (`declare-sort`, `declare-fun`) are not
+  supported; constants (`declare-const`) are.
 
 ## Development
 
