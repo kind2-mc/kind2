@@ -10,7 +10,6 @@
 
 (package
  (name kind2)
- (version 4.0.0)
  (synopsis
    "Multi-engine, parallel, SMT-based automatic model checker for safety properties of Lustre programs")
  (description "Kind 2 is an open-source, multi-engine, SMT-based automatic model checker for safety properties of finite-state
@@ -18,8 +17,8 @@ or infinite-state synchronous reactive systems expressed as in an extension of t
 In its basic configuration it takes as input a Lustre file annotated with properties to be proven invariant,
 and outputs for each property either a confirmation or a counterexample, i.e., a sequence inputs that falsifies the property.
 More advanced features include contract-based compositional verification, proof generation for proven properties, and contract-based test generation.")
- (homepage "https://kind2-mc.github.io/kind2")
- (documentation "https://kind.cs.uiowa.edu/kind2_user_doc")
+ (homepage "https://kind.cs.uiowa.edu")
+ (documentation "https://kind.cs.uiowa.edu/docs/main/user/")
  (depends
   (ocaml
    (>= 5.5.1))
@@ -41,7 +40,7 @@ More advanced features include contract-based compositional verification, proof 
  (name kmoxi)
  (synopsis "A model checker for the MoXI language based on Kind 2")
  (description "kMoXI is a model checker for the MoXI language that uses Kind 2 back-end technology for model checking")
- (homepage "https://kind2-mc.github.io/kind2")
+ (homepage "https://kind.cs.uiowa.edu/")
  (depends
   (ocaml
    (>= 5.5.1))
