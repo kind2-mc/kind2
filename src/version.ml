@@ -6,7 +6,13 @@ let kmoxi_version = "v0.1.0"
 
 let base_version = "v4.0.0"
 
+(* The version of Kind 2 is that of the kind2 package when dune-project sets
+   one (in a release), for kind2 and kmoxi alike; Build_info would give kmoxi
+   the version of package kmoxi instead *)
 let version =
+  if Kind2PackageVersion.version <> "" then
+    "v" ^ Kind2PackageVersion.version
+  else
   (match Build_info.V1.version () with
    | None -> (* No git *) base_version
    | Some v ->

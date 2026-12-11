@@ -19,6 +19,13 @@
   (with-stdout-to linking-flags.sexp
     (run bash %{dep:../scripts/gen-linking-flags.sh} %{env:LINKING_MODE=dynamic} %{ocaml-config:system} %{ocaml-config:version})))
 
+; The version of the kind2 package, as dune-project sets it (empty if it
+; does not). Build_info gives the version of an executable's own package, so
+; kmoxi, of package kmoxi, would not see it
+(rule
+  (with-stdout-to kind2PackageVersion.ml
+    (echo "let version = \"%{version:kind2}\"\n")))
+
 (library
  (name kind2dev)
  (foreign_stubs (language c) (names kind2_stubs))
