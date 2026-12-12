@@ -23,8 +23,7 @@
     contains the value itself. The field [prop] contains properties of
     some type associated with the hashconsed value.
 
-    Hash consing tables use weak pointers or not depending on the chosen
-    implementation ({!HashconsWeak} or {!HashconsStrong}). A weak table
+    Hash consing tables use weak pointers ({!HashconsWeak}). A weak table
     reclaims what it holds, but hands a new tag to a value it collected
     and had to build again, so the sets and maps the engines search with
     are ordered by the collector.
