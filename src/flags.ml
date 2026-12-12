@@ -458,8 +458,14 @@ module Smt = struct
 
 
   let find_solver ?(filetype="executable") ~fail name bin =
-    (* Check if solver execdutable is on the path *)
-    try find_on_path bin with
+    (* Check if solver executable is on the path, unless the solver runs
+       in the program of Kind 2. Where no process can be started, no other
+       solver can run. *)
+    try
+      if SolverProcess.in_process bin then bin
+      else if Platform.processes then find_on_path bin
+      else raise Not_found
+    with
     | Not_found when fail ->
       let msg = Format.sprintf "%s %s %s not found." name filetype bin in
       Log.log L_fatal "@[<v>%s@]" msg;
@@ -4256,7 +4262,10 @@ let solver_dependent_actions solver =
     let version_re =
       Str.regexp "\\([0-9]+\\)\\.\\([0-9]+\\)\\.\\([0-9]+\\)"
     in
-    let output = syscall (Filename.quote_command bin [arg]) in
+    let output =
+      if SolverProcess.in_process bin then SolverProcess.in_process_version bin
+      else syscall (Filename.quote_command bin [arg])
+    in
     try
       let _ = Str.search_forward version_re output 0 in
       let major_rev = get_rev output 1 in

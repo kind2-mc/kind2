@@ -384,12 +384,14 @@ module Signals = struct
 
   (* Return true if a handler can be installed for the signal on this
      platform. Windows only supports the signals of the C runtime;
-     installing a handler for the others raises Invalid_argument. The
-     functions below are no-ops for a signal that is not available. *)
+     installing a handler for the others raises Invalid_argument.
+     WebAssembly has none. The functions below are no-ops for a signal
+     that is not available. *)
   let signal_available s =
-    not Sys.win32
-    || s = Sys.sigint || s = Sys.sigterm || s = Sys.sigabrt
-    || s = Sys.sigfpe || s = Sys.sigill || s = Sys.sigsegv
+    Platform.signals
+    && (not Sys.win32
+        || s = Sys.sigint || s = Sys.sigterm || s = Sys.sigabrt
+        || s = Sys.sigfpe || s = Sys.sigill || s = Sys.sigsegv)
 
   (* Sets the handler to ignore for some signal. *)
   let ignore_sig s =
@@ -494,12 +496,13 @@ module Signals = struct
     set_sig Sys.sigterm exception_on_signal
 
 
-  (* Sets a timeout. On Windows there are no interval timers and no
-     SIGALRM: the wall clock timeout is enforced by the polling loop of
-     the supervisor instead. *)
+  (* Sets a timeout. On Windows and in WebAssembly there are no interval
+     timers and no SIGALRM: the wall clock timeout is enforced by the
+     polling loop of the supervisor instead. *)
   let set_timeout_value ?(interval = 0.) value =
     set_sigalrm_timeout () ;
-    if not Sys.win32 then
+    SolverProcess.set_timeout value ;
+    if Platform.timers then
       (* Set timer. *)
       Unix.setitimer
         Unix.ITIMER_REAL

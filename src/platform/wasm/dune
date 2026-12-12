@@ -1,0 +1,11 @@
+; Kind 2 in WebAssembly: cvc5 is a library in the same program, engines are
+; fibers that take turns. Built only where js_of_ocaml is installed.
+
+(include_subdirs no)
+
+(library
+ (name kind2platform_wasm)
+ (implements kind2platform)
+ (optional)
+ (private_modules fibers)
+ (libraries unix js_of_ocaml))

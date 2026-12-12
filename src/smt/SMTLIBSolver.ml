@@ -85,17 +85,13 @@ module Make (Driver : SMTLIBSolverDriver) : SolverSig.S = struct
   type t = 
     { solver_config : config;           (* Configuration of the solver
                                            instance *)
+      solver_process : SolverProcess.t; (* The solver process *)
       solver_pid : int;                 (* PID of the solver process *)
       solver_exit : string option Atomic.t;
       (* How the process ended, set once it has been found dead and
          reaped: its PID may be another process's now *)
-      solver_stdin : Unix.file_descr;   (* File descriptor of solver's stdin *)
       solver_lexbuf : Lexing.lexbuf;    (* Lexing buffer on solver's
                                            stdout *)
-      solver_stdout : Unix.file_descr;  (* File descriptor of solver's
-                                           stdout *)
-      solver_stderr : Unix.file_descr;  (* File descriptor of solver's
-                                           stderr *)
       solver_trace_cmd : string -> unit;
       (* Tracing function for commands *)
 
@@ -447,7 +443,7 @@ module Make (Driver : SMTLIBSolverDriver) : SolverSig.S = struct
      ended in [solver_exit], and the PID is not waited for again: it may
      be another process's from then on. A process reaped by someone else
      regardless is gone as well. *)
-  let reap ~polls ~interval ({ solver_pid ; solver_exit } as solver) =
+  let reap ~polls ~interval ({ solver_process ; solver_exit } as solver) =
     let record how =
       Atomic.compare_and_set solver_exit None
         (Some (solver.solver_config.solver_cmd.(0) ^ " " ^ how))
@@ -458,7 +454,7 @@ module Make (Driver : SMTLIBSolverDriver) : SolverSig.S = struct
       match Atomic.get solver_exit with
       | Some _ as exited -> exited
       | None ->
-        match Unix.waitpid [Unix.WNOHANG] solver_pid with
+        match SolverProcess.waitpid [Unix.WNOHANG] solver_process with
         | 0, _ when polls > 0 -> minisleep interval ; poll (polls - 1)
         | 0, _ -> None
         | _, status -> record (string_of_process_status status)
@@ -476,40 +472,31 @@ module Make (Driver : SMTLIBSolverDriver) : SolverSig.S = struct
   (* Send the command to the solver instance *)
   let send_command
       cmd_type
-      ({ solver_stdin; solver_stderr } as solver)
+      ({ solver_process } as solver)
       command 
       timeout = 
 
-    let err_p1 = Unix.((fstat solver_stderr).st_size) in
+    let err_p1 = SolverProcess.stderr_size solver_process in
     
     try
 
-    (* Get an output channel to write to solver's stdin *)
-    let solver_stdin_ch = Unix.out_channel_of_descr solver_stdin in
-
-    (* Get a pretty-printing formatter writing to solver's stdin *)
-    let solver_stdin_formatter = 
-      Format.formatter_of_out_channel solver_stdin_ch 
-    in
-
     (* Send command to solver *)
-    Format.pp_print_string solver_stdin_formatter command;
-
-    (* Print newline and flush formatter *)
-    Format.pp_print_newline solver_stdin_formatter ();
+    SolverProcess.send solver_process command;
 
     (* Wait for response without timeout *)
     let res = get_any_response solver timeout cmd_type in
+
+    SolverProcess.answered solver_process command;
 
     (* Return response *)
     res
 
     with e ->
-      let err_p2 = Unix.((fstat solver_stderr).st_size) in
+      let err_p2 = SolverProcess.stderr_size solver_process in
       let len = err_p2 - err_p1 in
       let err_msg () =
         let buf = Bytes.create err_p2 in
-        Unix.read solver_stderr buf 0 err_p2 |> ignore;
+        SolverProcess.read_stderr solver_process buf 0 err_p2 |> ignore;
         Bytes.sub_string buf err_p1 len
       in
       (* A command that fails on the pipes, on a reply cut short or a
@@ -1035,44 +1022,10 @@ module Make (Driver : SMTLIBSolverDriver) : SolverSig.S = struct
     in
     let config = { solver_cmd = solver_cmd } in
     
-    (* Name of executable is first argument 
+    (* Create solver process. Name of executable is first argument 
        
        TODO: expand ~ *)
-    let solver_executable = solver_cmd.(0) in
-    
-    (* Create pipes for input, output and error output *)
-    (* [pipe_for_child] closes these on exec, so that the only process
-       to get them is the solver they belong to. [Unix.create_process]
-       passes the three ends it is given to the child all the same, by
-       duplicating them onto its standard descriptors; what this stops
-       is every later solver inheriting the pipes of every earlier
-       one. A solver holding the write end of a pipe of a solver that
-       has died keeps Kind 2 from ever reading the end of its output. *)
-    let solver_stdin_in, solver_stdin_out = pipe_for_child () in
-    let solver_stdout_in, solver_stdout_out = pipe_for_child () in
-    let solver_stderr_in, solver_stderr_out = pipe_for_child () in
-    
-    (* Create solver process *)
-    let solver_pid = 
-      Unix.create_process 
-        solver_executable 
-        solver_cmd 
-        solver_stdin_in
-        solver_stdout_out
-        solver_stderr_out
-    in
-    
-    (* Close our end of the pipe which has been duplicated by the
-       process *)
-    Unix.close solver_stdin_in;
-    Unix.close solver_stdout_out; 
-    Unix.close solver_stderr_out; 
-    
-    (* Get an output channel to read from solver's stdout *)
-    let solver_stdout_ch = Unix.in_channel_of_descr solver_stdout_in in
-    
-    (* Create a lexing buffer on solver's stdout *)
-    let solver_lexbuf = Lexing.from_channel solver_stdout_ch in
+    let solver_process = SolverProcess.create solver_cmd in
     
     (* Create trace functions *)
     let trace_ppf = create_trace_ppf id in
@@ -1084,12 +1037,10 @@ module Make (Driver : SMTLIBSolverDriver) : SolverSig.S = struct
     (* Create the solver instance *)
     let solver =
       { solver_config = config;
-        solver_pid = solver_pid;
+        solver_process = solver_process;
+        solver_pid = SolverProcess.pid solver_process;
         solver_exit = Atomic.make None;
-        solver_stdin = solver_stdin_out; 
-        solver_lexbuf = solver_lexbuf; 
-        solver_stdout = solver_stdout_in; 
-        solver_stderr = solver_stderr_in;
+        solver_lexbuf = SolverProcess.lexbuf solver_process;
         solver_trace_cmd = ftrace_cmd;
         solver_trace_res = ftrace_res;
         solver_trace_coms = ftrace_coms; }
@@ -1151,14 +1102,12 @@ module Make (Driver : SMTLIBSolverDriver) : SolverSig.S = struct
 
 
   (* Close the file descriptors of the pipes to the solver *)
-  let close_channels { solver_stdin ; solver_stdout ; solver_stderr } =
-    Unix.close solver_stdin ;
-    Unix.close solver_stdout ;
-    Unix.close solver_stderr
+  let close_channels { solver_process } =
+    SolverProcess.close solver_process
 
   (* Delete the solver instance by sending the exit command and wait for
      the solver process to exit *)
-  let exit_and_reap ({ solver_pid } as solver) =
+  let exit_and_reap ({ solver_process ; solver_pid } as solver) =
 
     (* Execute exit command, do not parse response
 
@@ -1200,9 +1149,9 @@ module Make (Driver : SMTLIBSolverDriver) : SolverSig.S = struct
         (* Unix leaves a child that has exited as a zombie, which can
            still be signalled and waited for; Windows keeps nothing of
            it, and the kill fails. *)
-        ( try Unix.kill solver_pid Sys.sigkill with
+        ( try SolverProcess.kill solver_process Sys.sigkill with
           | Unix.Unix_error (Unix.ESRCH, _, _) -> () ) ;
-        ( match Unix.waitpid [] solver_pid with
+        ( match SolverProcess.waitpid [] solver_process with
           | _, status ->
             Atomic.compare_and_set solver.solver_exit None
               (Some
@@ -1228,9 +1177,9 @@ module Make (Driver : SMTLIBSolverDriver) : SolverSig.S = struct
      than the one interacting with the solver: the owner's blocked read
      fails and the engine unwinds. Death on SIGKILL is prompt, so the
      process is reaped right away. *)
-  let kill_instance ({ solver_pid ; solver_exit } as solver) =
+  let kill_instance ({ solver_process ; solver_exit } as solver) =
     if Atomic.get solver_exit = None then (
-      ( try Unix.kill solver_pid Sys.sigkill with _ -> () ) ;
+      ( try SolverProcess.kill solver_process Sys.sigkill with _ -> () ) ;
       (* Reap without blocking: this runs while an analysis is being torn
          down, possibly from a domain other than the one that owns the
          solver, and must never be the reason the supervisor waits. A

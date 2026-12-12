@@ -334,7 +334,7 @@ struct
     match get_role () with
     | Uninitialized -> raise NotInitialized
     | Supervisor -> drain im_inbox
-    | Worker ep -> drain ep.ep_inbox
+    | Worker ep -> Platform.let_engines_run () ; drain ep.ep_inbox
 
   (* Block until a message is queued for the calling domain. Any event
      a domain may wait for arrives as a message, including termination
@@ -355,7 +355,9 @@ struct
     match get_role () with
     | Uninitialized -> false
     | Supervisor -> mailbox_exists is_term im_inbox
-    | Worker ep -> mailbox_exists is_term ep.ep_inbox
+    | Worker ep ->
+      Platform.let_engines_run () ;
+      mailbox_exists is_term ep.ep_inbox
 
 
   (* ******************************************************************** *)

@@ -189,11 +189,12 @@ let handle_events input_sys aparam trans_sys =
   let events =
     events |> List.filter_map (function
       | (m, KEvent.PropStatus (p, Property.PropFalse cex)) -> (
-        (* On Windows the wall clock timeout is only ever noticed by the
-           polling loop; a query to a solver is a process to start and
-           wait for, and a round can bring dozens of counterexamples at
-           once, so the clock is looked at before each. *)
-        ( if Sys.win32 then
+        (* On Windows and in WebAssembly the wall clock timeout is only
+           ever noticed by the polling loop; a query to a solver is a
+           process to start and wait for, and a round can bring dozens of
+           counterexamples at once, so the clock is looked at before
+           each. *)
+        ( if not Platform.timers then
             let timeout = Flags.timeout_wall () in
             Stat.update_time Stat.total_time ;
             if timeout > 0. && Stat.get_float Stat.total_time > timeout then
@@ -514,9 +515,10 @@ let rec loop
      to run the analysis out of it *)
   MemoryWatch.check () ;
 
-  (* On Windows there is no SIGALRM-based wall clock timeout: enforce
-     it here. [handle_events] has just refreshed the total time. *)
-  ( if Sys.win32 then
+  (* On Windows and in WebAssembly there is no SIGALRM-based wall clock
+     timeout: enforce it here. [handle_events] has just refreshed the
+     total time. *)
+  ( if not Platform.timers then
       let timeout = Flags.timeout_wall () in
       if timeout > 0. && Stat.get_float Stat.total_time > timeout then
         raise TimeoutWall ) ;

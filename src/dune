@@ -26,10 +26,14 @@
   (with-stdout-to kind2PackageVersion.ml
     (echo "let version = \"%{version:kind2}\"\n")))
 
+; Domain, Thread and Condition are those of Kind2platform.Concurrency: the
+; domains and threads of OCaml natively, fibers in WebAssembly
 (library
  (name kind2dev)
  (foreign_stubs (language c) (names kind2_stubs))
- (libraries dune-build-info num str threads yojson menhirLib)
+ (wasm_of_ocaml (wasm_files kind2_stubs.wat))
+ (libraries dune-build-info num str unix kind2unix kind2platform yojson menhirLib)
+ (flags (:standard -open Kind2platform -open Kind2platform.Concurrency))
  (modules
   (:standard \ C2Icnf kind2 moxi))
  (modules_without_implementation solverSig)

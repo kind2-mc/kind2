@@ -1,0 +1,8 @@
+; Kind 2 as a native program: solvers are processes, engines are domains.
+
+(include_subdirs no)
+
+(library
+ (name kind2platform_native)
+ (implements kind2platform)
+ (libraries threads unix kind2unix))
