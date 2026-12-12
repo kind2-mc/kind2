@@ -18,6 +18,20 @@
 
 include GenericSMTLIBDriver
 
+(* [TransSys.declare_sorts] declares every uninterpreted sort that is
+   still in the table of types, including those that no term uses any
+   more, and the inferred logic does not count them. cvc5, unlike the
+   other solvers, refuses a free sort symbol in a logic without UF, so
+   it is given UF whenever there is a sort to declare. *)
+let solver_logic = function
+  | `Inferred fs when Type.get_all_abstr_types () <> [] ->
+    `Inferred (TermLib.FeatureSet.add TermLib.UF fs)
+  | l -> l
+
+let string_of_logic l = GenericSMTLIBDriver.string_of_logic (solver_logic l)
+
+let pp_print_logic fmt l = Format.pp_print_string fmt (string_of_logic l)
+
 (* Configuration for cvc5 *)
 let cmd_line
     logic
@@ -91,10 +105,13 @@ let cmd_line
         Array.append base_cmd [| timeout |]
   in
 
-  (* Tune cvc5 for QF_BV problems (see cvc5 issue #9318) *)
+  (* Tune cvc5 for QF_BV problems (see cvc5 issue #9318). The logic is
+     the one cvc5 is given: eager bit-blasting does not support model
+     generation with uninterpreted functions, nor then with an
+     uninterpreted sort. *)
   let open TermLib.FeatureSet in
   let cmd =
-    match logic with
+    match solver_logic logic with
     | `Inferred fs when (equal fs (of_list [ BV ])) -> (
       Array.append cmd [| "--bitblast=eager" |]
     )
