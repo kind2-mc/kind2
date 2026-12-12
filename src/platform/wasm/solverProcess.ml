@@ -17,14 +17,15 @@
 *)
 
 
-(* In WebAssembly a solver is cvc5 as a library in the same program,
-   which behaves as the process would. The page that runs Kind 2 sets
-   [globalThis.kind2Cvc5]:
+(* In WebAssembly a solver is a library in the same program, which
+   behaves as the process would. The page that runs Kind 2 provides each
+   solver it has as a global object, [kind2Cvc5] for cvc5 and [kind2Z3]
+   for Z3:
 
      { create(options) -> id,      options: one per line, as on the command line
        eval(id, text, ms) -> answer,
        delete(id),
-       version() -> what cvc5 --version prints }
+       version() -> what the binary prints for its version }
 
    [eval] runs commands, and returns what the binary would print for them.
    A check-sat in them may take [ms] milliseconds, 0 for no limit, and
@@ -35,22 +36,35 @@
 
 open Js_of_ocaml
 
-let bridge () = Js.Unsafe.get Js.Unsafe.global "kind2Cvc5"
+(* The global object of each solver, by the name of its executable *)
+let bridges = [ ("cvc5", "kind2Cvc5") ; ("z3", "kind2Z3") ]
 
-let call name args = Js.Unsafe.meth_call (bridge ()) name args
+(* The object of the solver with this executable, if the page has it *)
+let bridge bin =
+  match List.assoc_opt (Filename.basename bin) bridges with
+  | None -> None
+  | Some name ->
+    let b = Js.Unsafe.get Js.Unsafe.global name in
+    if Js.Optdef.test b && Js.Opt.test b then Some b else None
 
-let in_process bin = Filename.basename bin = "cvc5"
+let call bridge name args = Js.Unsafe.meth_call bridge name args
 
-let in_process_version _ =
-  Js.to_string (call "version" [||] : Js.js_string Js.t)
+let in_process bin = bridge bin <> None
+
+let in_process_version bin =
+  match bridge bin with
+  | Some b -> Js.to_string (call b "version" [||] : Js.js_string Js.t)
+  | None -> raise Not_found
 
 (* As a process: running, exited but not waited for, and reaped *)
 type state = Running | Exited of Unix.process_status | Reaped
 
 type t = {
-  id : int ;
+  bridge : Js.Unsafe.any ;      (* The solver *)
+  id : int ;                    (* The instance, for the solver *)
+  pid : int ;                   (* The instance, for Kind 2 *)
   pending : Buffer.t ;          (* Commands not run yet *)
-  mutable answer : string ;     (* What cvc5 printed for them *)
+  mutable answer : string ;     (* What the solver printed for them *)
   mutable read : int ;          (* How much of it was read *)
   mutable state : state ;
   mutable lexbuf : Lexing.lexbuf ;
@@ -58,7 +72,7 @@ type t = {
 
 (* The wall clock timeout of Kind 2, as a time of day; 0 for none.
 
-   A call to cvc5 holds the only thread until it returns: each is given
+   A call to a solver holds the only thread until it returns: each is given
    the time left, and answers unknown when it runs out. Kind 2 then finds
    its timeout passed. *)
 let deadline = ref 0.
@@ -73,7 +87,7 @@ let time_left () =
 
 let eval p text ms : string =
   Js.to_string
-    (call "eval"
+    (call p.bridge "eval"
        [| Js.Unsafe.inject p.id ; Js.Unsafe.inject (Js.string text) ;
           Js.Unsafe.inject ms |] : Js.js_string Js.t)
 
@@ -81,12 +95,12 @@ let eval p text ms : string =
 let terminate p status =
   if p.state = Running then (
     p.state <- Exited status ;
-    ignore (call "delete" [| Js.Unsafe.inject p.id |]))
+    ignore (call p.bridge "delete" [| Js.Unsafe.inject p.id |]))
 
 (* The time a check of an engine takes at first, in milliseconds.
 
    Natively the engines run in parallel. Here they take turns, and a check
-   holds the only thread until cvc5 returns: a hard check of one engine
+   holds the only thread until the solver returns: a hard check of one engine
    would starve the others, one of which may have the answer at once. So a
    check that takes longer is stopped, the other engines run, and it runs
    again for twice as long: at most twice the time it takes alone. *)
@@ -131,22 +145,28 @@ let refill p bytes n =
     p.read <- p.read + k ;
     k)
 
+(* Instances of different solvers may have the same identifier *)
+let next_pid = ref 1
+
 let create cmd =
-  if not (in_process cmd.(0)) then
-    raise (Unix.Unix_error (Unix.ENOENT, "create_process", cmd.(0))) ;
+  match bridge cmd.(0) with
+  | None -> raise (Unix.Unix_error (Unix.ENOENT, "create_process", cmd.(0)))
+  | Some bridge ->
   let options =
     Array.to_list cmd |> List.tl |> String.concat "\n" |> Js.string
   in
-  let id : Js.number Js.t = call "create" [| Js.Unsafe.inject options |] in
+  let id : Js.number Js.t = call bridge "create" [| Js.Unsafe.inject options |] in
+  let pid = !next_pid in
+  incr next_pid ;
   let p =
-    { id = int_of_float (Js.float_of_number id) ;
+    { bridge ; id = int_of_float (Js.float_of_number id) ; pid ;
       pending = Buffer.create 256 ; answer = "" ; read = 0 ;
       state = Running ; lexbuf = Lexing.from_string "" }
   in
   p.lexbuf <- Lexing.from_function (refill p) ;
   p
 
-let pid p = p.id
+let pid p = p.pid
 
 let lexbuf p = p.lexbuf
 
@@ -175,7 +195,7 @@ let read_stderr _ _ _ _ = 0
 
 let waitpid flags p =
   match p.state with
-  | Exited status -> p.state <- Reaped ; (p.id, status)
+  | Exited status -> p.state <- Reaped ; (p.pid, status)
   | Running when List.mem Unix.WNOHANG flags -> (0, Unix.WEXITED 0)
   (* An instance that runs exits only when told to *)
   | Running | Reaped -> raise (Unix.Unix_error (Unix.ECHILD, "waitpid", ""))

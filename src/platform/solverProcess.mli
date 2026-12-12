@@ -21,16 +21,18 @@
     Natively it is a process, with pipes to its standard input, output and
     error, and the functions below are those of [Unix] on them.
 
-    In WebAssembly, where there are no processes, it is cvc5 as a library
-    in the same program. It behaves as a process would: it answers on
+    In WebAssembly, where there are no processes, it is a library in the
+    same program: cvc5 or Z3, if the page provides it. It behaves as a
+    process would: it answers on
     [lexbuf] what the binary prints, it exits on [(exit)] or [kill], and
     [waitpid] reaps it. *)
 
 type t
 
 (** Whether a solver with this executable runs in the program of Kind 2
-    rather than as a process: never natively; cvc5 in WebAssembly. A
-    solver that does needs no executable on the path. *)
+    rather than as a process: never natively; in WebAssembly, cvc5 and Z3
+    when the page provides them. A solver that does needs no executable
+    on the path. *)
 val in_process : string -> bool
 
 (** What a solver for which [in_process] holds prints for [--version] *)
