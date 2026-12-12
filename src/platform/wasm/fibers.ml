@@ -21,9 +21,10 @@
    single thread.
 
    A spawned domain (an engine) is a fiber. It runs until it yields, where
-   Kind 2 waits or polls for messages (Messaging, Condition, Thread.delay)
-   and after each check of a solver (SolverProcess). The main program, the
-   supervisor, runs each ready fiber once whenever it yields itself:
+   Kind 2 waits (Condition, Thread.delay), and also, once it has run for a
+   while, where it polls for messages (Messaging) and after a check of a
+   solver (SolverProcess). The main program, the supervisor, runs each ready
+   fiber once whenever it yields itself:
 
      let id = Fibers.fresh_id () in
      Fibers.start id (fun () -> ... Fibers.yield () ...) ;
@@ -47,6 +48,9 @@ let in_fiber () = !current <> 0
 (* Fibers ready to resume, in order *)
 let ready : (int * (unit -> unit)) Queue.t = Queue.create ()
 
+(* When the running fiber resumed *)
+let resumed = ref 0.
+
 (* Resume each fiber that is ready now, once *)
 let run_ready () =
   for _ = 1 to Queue.length ready do
@@ -54,10 +58,24 @@ let run_ready () =
     | None -> ()
     | Some (id, resume) ->
       current := id ;
+      resumed := Unix.gettimeofday () ;
       Fun.protect ~finally:(fun () -> current := 0) resume
   done
 
 let yield () = if in_fiber () then Effect.perform Yield else run_ready ()
+
+(* How long a fiber runs before it lets the others run, in seconds.
+
+   Natively the engines run in parallel. If each ran for one check only, an
+   engine whose checks are quick would run as slowly as the one whose checks
+   are the slowest; IC3, for instance, may need hundreds of quick checks
+   while BMC makes slow ones. *)
+let quantum = 0.05
+
+(* Let the other fibers run, if this one has run for its quantum *)
+let share () =
+  if not (in_fiber ()) || Unix.gettimeofday () -. !resumed >= quantum then
+    yield ()
 
 (* Run [f] as fiber [id], from the next yield of the main program. [f]
    catches its own exceptions. *)

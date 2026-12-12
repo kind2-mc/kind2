@@ -33,5 +33,5 @@ val signals : bool
 
 (** Called by an engine where it polls for messages. Natively the engines
     run in parallel, and this does nothing. In WebAssembly they take
-    turns, and the others run here. *)
+    turns, and the others run here if this one has run for a while. *)
 val let_engines_run : unit -> unit

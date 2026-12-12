@@ -24,4 +24,4 @@ let processes = false
 let signals = false
 
 (* The engines take turns *)
-let let_engines_run = Fibers.yield
+let let_engines_run = Fibers.share

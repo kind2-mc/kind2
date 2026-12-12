@@ -179,14 +179,14 @@ let send p command =
 
 (* A command sent without reading its answer is run, and what is left
    unread is dropped, so that it is not taken for the answer to the next
-   command. Then the other engines run after each check, as they would
-   run in parallel. *)
+   command. Then the other engines run after a check, as they would run in
+   parallel, if this one has run for a while (Fibers.share). *)
 let answered p command =
   if p.state = Running then (
     if Buffer.length p.pending > 0 then run p ;
     p.read <- String.length p.answer ;
     if Fibers.in_fiber () && String.starts_with ~prefix:"(check-sat" command
-    then Fibers.yield ())
+    then Fibers.share ())
 
 (* Errors are in the answers *)
 let stderr_size _ = 0
