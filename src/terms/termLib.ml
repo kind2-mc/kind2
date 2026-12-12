@@ -135,7 +135,10 @@ let remove_top_level_quantifier t =
 let rec logic_of_sort ty =
   let open FeatureSet in
   match Type.node_of_type ty with
-  | Bool | Abstr _ -> empty
+  | Bool -> empty
+
+  (* An uninterpreted sort needs a logic that allows free sort symbols *)
+  | Abstr _ -> singleton UF
     
   | Int | IntRange _ | Enum _ -> singleton IA
   

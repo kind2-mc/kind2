@@ -308,7 +308,14 @@ let create_instance
     let produce_unsat_assumptions = bool_of_bool_option produce_unsat_assumptions
     let minimize_cores = bool_of_bool_option minimize_cores
     let produce_interpolants = bool_of_bool_option produce_interpolants
-    let logic = l
+    (* [TransSys.declare_sorts] declares every uninterpreted sort that
+       is still in the table of types, including those that no term
+       uses any more, and only a logic with UF allows them *)
+    let logic =
+      match l with
+      | `Inferred fs when Type.get_all_abstr_types () <> [] ->
+        `Inferred (TermLib.FeatureSet.add TermLib.UF fs)
+      | _ -> l
     let id = id
   end
   in
