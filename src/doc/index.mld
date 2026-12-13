@@ -227,7 +227,6 @@ Source files live in subdirectory [SMTSolver]
   Debug
   FileId
   Hashcons
-  HashconsWeak
   HString
   Messaging
   Pretty
