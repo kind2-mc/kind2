@@ -29,7 +29,8 @@
 
    [eval] runs commands, and returns what the binary would print for them.
    A check-sat in them may take [ms] milliseconds, 0 for no limit, and
-   answers "unknown (TIMEOUT)" when it runs out.
+   answers "unknown (TIMEOUT)" when it runs out; other commands that may
+   take long, such as get-qe of cvc5, stop then too.
 
    Commands are run when their answer is first read from [lexbuf], all
    those sent since the last ones. *)
@@ -97,33 +98,49 @@ let terminate p status =
     p.state <- Exited status ;
     ignore (call p.bridge "delete" [| Js.Unsafe.inject p.id |]))
 
-(* The time a check of an engine takes at first, in milliseconds.
+(* The time a command of an engine takes at first, in milliseconds.
 
-   Natively the engines run in parallel. Here they take turns, and a check
-   holds the only thread until the solver returns: a hard check of one engine
-   would starve the others, one of which may have the answer at once. So a
-   check that takes longer is stopped, the other engines run, and it runs
-   again for twice as long: at most twice the time it takes alone. *)
+   Natively the engines run in parallel. Here they take turns, and a command
+   holds the only thread until the solver returns: a hard check or
+   quantifier elimination of one engine would starve the others, one of
+   which may have the answer at once. So one that takes longer is stopped,
+   the other engines run, and it runs again for twice as long: at most twice
+   the time it takes alone. *)
 let first_slice = 1000
 
-let timed_out answer = String.starts_with ~prefix:"unknown (TIMEOUT)" answer
+(* The commands that may run for long, and whether one ran out of time [ms]
+   after it took [elapsed]: a check answers "unknown (TIMEOUT)". A
+   quantifier elimination, get-qe of cvc5 or apply of Z3, gives no sign of
+   it: cvc5 returns the formula as it is, quantifiers and all. It ran out if
+   it took its time, and then runs again, which only costs time if it was
+   done: it does not change the state of the solver. *)
+let sliced_command text =
+  if String.starts_with ~prefix:"(check-sat" text then
+    Some (fun answer _ _ -> String.starts_with ~prefix:"unknown (TIMEOUT)" answer)
+  else if String.starts_with ~prefix:"(get-qe" text
+       || String.starts_with ~prefix:"(apply" text then
+    Some (fun _ elapsed ms -> elapsed >= 0.9 *. float_of_int ms /. 1000.)
+  else None
 
 (* Run the commands sent *)
 let run p =
   let text = Buffer.contents p.pending in
   Buffer.clear p.pending ;
-  let sliced =
-    Fibers.in_fiber () && String.starts_with ~prefix:"(check-sat" text
-  in
+  let sliced = if Fibers.in_fiber () then sliced_command text else None in
   let rec attempt slice =
     let left = time_left () in
-    let limit = if sliced && (left = 0 || slice < left) then slice else left in
+    let limit =
+      if sliced <> None && (left = 0 || slice < left) then slice else left
+    in
+    let start = Unix.gettimeofday () in
     let answer = eval p text limit in
-    if sliced && limit = slice && timed_out answer then (
+    let elapsed = Unix.gettimeofday () -. start in
+    match sliced with
+    | Some timed_out when limit = slice && timed_out answer elapsed limit ->
       Fibers.yield () ;
       (* The instance may have been killed meanwhile *)
-      if p.state = Running then attempt (2 * slice) else "")
-    else answer
+      if p.state = Running then attempt (2 * slice) else ""
+    | _ -> answer
   in
   let answer = attempt first_slice in
   p.answer <-
