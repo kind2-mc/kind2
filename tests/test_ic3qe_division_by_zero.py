@@ -36,12 +36,13 @@ tel
 
 # The divisor is zero in every state. The quotient is the same for the same
 # dividend.
-same_quotient = """
+def same_quotient(divisor):
+    return f"""
 node main (x: real) returns (d: real);
 var n: int;
 let
   n = 0 -> if pre n < 2 then pre n + 1 else 2;
-  d = x / 0.0;
+  d = x / {divisor};
   check "prop"
     n < 2 or (true -> pre (true -> (x = pre x => d = pre d)));
 tel
@@ -60,6 +61,32 @@ let
 tel
 """
 
+# The divisor is a division by zero itself, which can be zero
+any_nested_quotient = """
+node main () returns (d: real);
+var n: int; x: real;
+let
+  n = 0 -> if pre n < 3 then pre n + 1 else 3;
+  x = 5.0;
+  d = x / (1.0 / 0.0);
+  check "prop" not (n = 3 and d = 7.0);
+tel
+"""
+
+# The dividend changes in each step: the generalization substitutes the
+# definition of x in the quotient, and the clauses have divisions that the
+# system does not have, such as 0 div y.
+new_divisions = """
+node main () returns (z: int);
+var x, y: int;
+let
+  x = 0 -> if pre x < 2 then pre x + 1 else 0;
+  y = 1 -> pre y;
+  z = 0 -> if (x div y) > pre z then pre z + 1 else 0;
+  check "prop" z <> 4;
+tel
+"""
+
 cases = {
     # The dividend is zero, too
     "int-zero-dividend": (
@@ -67,7 +94,10 @@ cases = {
     "real": (model("real", "(pre x / pre y) > pre z"), "cooper"),
     "real-zero-dividend": (
         model("real", "((pre x - {five}) / pre y) > pre z - {one}"), "cooper"),
-    "real-same-quotient": (same_quotient, "cooper"),
+    "real-same-quotient": (same_quotient("0.0"), "cooper"),
+    "real-nested-divisor": (same_quotient("(1.0 / 0.0)"), "cooper"),
+    "int-new-divisions-impl": (new_divisions, "impl"),
+    "int-new-divisions-cooper": (new_divisions, "cooper"),
 }
 
 
@@ -88,7 +118,9 @@ def test_proved(tmp_path, case):
 
 
 @pytest.mark.parametrize("qe_method", ["cooper", "impl"])
-def test_disproved(tmp_path, qe_method):
-    out = run(tmp_path, any_quotient, qe_method)
+@pytest.mark.parametrize(
+    "source", [any_quotient, any_nested_quotient], ids=["int", "nested"])
+def test_disproved(tmp_path, source, qe_method):
+    out = run(tmp_path, source, qe_method)
     assert "Property prop is invalid by property directed reachability (QE)" \
         in out, out

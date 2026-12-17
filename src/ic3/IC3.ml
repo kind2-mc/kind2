@@ -28,13 +28,28 @@ let division_terms =
 
 (* The model of variables, which IC3 generalizes into cubes, with the values
    of the divisions by zero: a model with arrays too large to read is not
-   supported, and IC3 stops *)
-let get_var_values solver bounds vars =
+   supported, and IC3 stops.
+
+   [evaluated] are the terms of the frames, the cubes and the clauses to
+   evaluate in the model, at the offsets they are evaluated at. The
+   generalization substitutes the definitions of the primed variables, so
+   that they have divisions the system does not have, such as [(div 0 y)]. *)
+let get_var_values ?evaluated solver bounds vars =
   (* The divisions over the variables read: the others may not be declared *)
   let divisions =
     match !(division_terms ()) with
+    (* The terms have no divisions by zero if the system has none *)
     | [] -> []
     | terms ->
+      let terms =
+        match evaluated with
+        | None -> terms
+        | Some (trans_sys, evaluated) ->
+          TransSys.divisions_of_terms trans_sys evaluated
+          |> List.rev_append terms
+          |> Term.TermSet.of_list
+          |> Term.TermSet.elements
+      in
       let vars = Var.VarSet.of_list vars in
       List.filter (fun t ->
         Var.VarSet.for_all
@@ -1200,6 +1215,11 @@ let rec block solver input_sys aparam trans_sys prop_set term_tbl predicates =
                    are read with it. *)
                 (read_application_values solver ;
                  get_var_values
+                   ~evaluated:
+                     (trans_sys,
+                      (let prop = C.term_of_prop_set prop_set in
+                       prop :: Term.bump_state Numeral.one prop
+                       :: List.map C.term_of_clause (F.values r_k)))
                    solver
                    (TransSys.get_state_var_bounds trans_sys)
                    (TransSys.vars_of_bounds trans_sys Numeral.zero Numeral.one)))
@@ -1453,6 +1473,11 @@ let rec block solver input_sys aparam trans_sys prop_set term_tbl predicates =
                   | _ ->
                     read_application_values solver ;
                     get_var_values
+                      ~evaluated:
+                        (trans_sys,
+                         (let clause = C.term_of_clause block_clause in
+                          clause :: Term.bump_state Numeral.one clause
+                          :: List.map C.term_of_clause clauses_r_pred_i))
                       solver
                       (TransSys.get_state_var_bounds trans_sys)
                       (TransSys.vars_of_bounds trans_sys Numeral.zero Numeral.one))
@@ -1919,6 +1944,7 @@ let rec partition_inductive
       (* Get model for failed entailment check *)
       (fun solver ->
         get_var_values
+          ~evaluated:(trans_sys, [Term.bump_state Numeral.one clauses])
           solver
           (TransSys.get_state_var_bounds trans_sys)
           (TransSys.vars_of_bounds trans_sys Numeral.zero Numeral.one))
@@ -2030,6 +2056,10 @@ let partition_fwd_prop
         (* Get model for failed entailment check *)
         (fun solver ->
           get_var_values
+            ~evaluated:
+              (trans_sys,
+               List.map (fun c ->
+                 Term.bump_state Numeral.one (C.term_of_clause c)) maybe_prop)
             solver
             (TransSys.get_state_var_bounds trans_sys)
             (TransSys.vars_of_bounds trans_sys Numeral.zero Numeral.one))

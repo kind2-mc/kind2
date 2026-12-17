@@ -743,6 +743,11 @@ val props_list_of_bound : t -> Numeral.t -> (string * Term.t) list
     missing. *)
 val division_terms : t -> Term.t list
 
+(** The divisions and the remainders of the given terms whose divisor may be
+    zero, as terms with two arguments, as in {!division_terms}. The variables
+    have the offsets they have in the terms. *)
+val divisions_of_terms : t -> Term.t list -> Term.t list
+
 (** Instantiate all properties to the bound, but only properties where
     the BMC engine CANNOT skip steps. This only includes invariant properties
     and reachability queries without lower bounds. *)
