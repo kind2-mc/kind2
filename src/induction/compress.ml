@@ -233,6 +233,23 @@ let equal_mod_input_bv_bound = pow2_numeral equal_mod_input_bv_width
    safe to fall back to not compressing rather than risk that. *)
 let offset_fits_bv_width n = Numeral.lt n equal_mod_input_bv_bound
 
+(* The uninterpreted function symbol takes one argument for the value of a
+   state variable, or one for each of its elements if it is an array of few
+   elements (see [TermLib.array_elements]).
+
+   By extensionality, two such arrays are equal exactly when their elements
+   are. Passing the elements keeps the meaning of the compression clauses,
+   and spares the solver reasoning about equalities between arrays, which
+   Bitwuzla 0.9 can take seconds to do on a few small arrays (#1948). *)
+
+(* The types of the arguments for a state variable of type [ty] *)
+let uf_arg_types ty =
+  TermLib.array_elements (fun ty () -> ty) (fun _ () _ -> ()) ty ()
+
+(* The arguments for the term [t] of type [ty] *)
+let uf_arg_terms ty t =
+  TermLib.array_elements (fun _ t -> t) (fun _ -> Term.mk_select) ty t
+
 (* Declare uninterpreted function symbol *)
 let init_equal_mod_input declare_fun trans_sys =
 
@@ -248,7 +265,7 @@ let init_equal_mod_input declare_fun trans_sys =
       (List.fold_left 
          (fun a sv -> 
             if not (StateVar.StateVarSet.mem sv unconstrained_inputs) then
-              StateVar.type_of_state_var sv :: a 
+              uf_arg_types (StateVar.type_of_state_var sv) @ a
             else a)
          []
          (List.sort 
@@ -332,7 +349,10 @@ let equal_mod_input only_bv unc_inputs accum s1 s2 =
                                 (Var.state_var_of_state_var_instance v)
                                 unc_inputs
                              )
-                         then Term.mk_var v :: a else a) s []);
+                         then
+                           uf_arg_terms (Var.type_of_var v) (Term.mk_var v)
+                           @ a
+                         else a) s []);
                  n]
             in              
 

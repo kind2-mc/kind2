@@ -141,6 +141,8 @@ sig
 
   val node_of_t : t -> t_node
 
+  val has_bound_vars : t -> bool
+
   val node_of_lambda : lambda -> lambda_node
 
   val sorts_of_lambda : lambda -> sort list
@@ -1772,6 +1774,8 @@ struct
 
   (* Return the node of a hashconsed term *)
   let node_of_t { Hashcons.node = n } = n
+
+  let has_bound_vars { Hashcons.prop = { bound_vars } } = bound_vars <> []
 
   (* Return the sorts of a hashconsed lambda abstraction *)
   let sorts_of_lambda { Hashcons.node = L (v, _) } = v

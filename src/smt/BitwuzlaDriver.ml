@@ -70,3 +70,44 @@ let string_of_logic l =
       else s
 
 let pp_print_logic fmt l = Format.pp_print_string fmt (string_of_logic l)
+
+(* The type of the term [t], if it has no bound variables: those of a let
+   binding or a quantifier have no type *)
+let type_of_closed_term (t : Term.t) =
+  if Term.T.has_bound_vars t then None else Some (Term.type_of_term t)
+
+(* The term [t] with its equalities between arrays of few elements expanded
+   into the equalities between their elements (see [TermLib.elementwise_eq]).
+
+   Bitwuzla 0.9 does not support an equality with a constant array under
+   Boolean structure, and answers unknown. It also takes a time that triples
+   with each step of an unrolling to reason about the equalities between the
+   arrays of consecutive states: seconds after a dozen steps on a single
+   array of four elements, and milliseconds on the expansion (#1948).
+
+   An equality whose sides both have bound variables is kept: its type is
+   not known. *)
+let expand_array_eqs t =
+  Term.map
+    (fun _ t ->
+      (* The node, since a bound variable cannot be destructed *)
+      match Term.node_of_term t with
+      | Term.T.Node (s, [a; b]) when Symbol.node_of_symbol s = `EQ -> (
+        let ty =
+          match type_of_closed_term a with
+          | Some _ as ty -> ty
+          | None -> type_of_closed_term b
+        in
+        match ty with
+        | Some ty when Type.is_array ty -> TermLib.elementwise_eq ty a b
+        | _ -> t
+      )
+      | _ -> t)
+    t
+
+let pp_print_expr ppf t =
+  GenericSMTLIBDriver.pp_print_expr ppf (expand_array_eqs t)
+
+let print_expr = pp_print_expr Format.std_formatter
+
+let string_of_expr t = Lib.string_of_t pp_print_expr t

@@ -45,6 +45,25 @@ type cexs = cex list
     in this case. *)
 val default_of_type : Type.t -> Term.t
 
+(** [array_elements leaf select ty x] is the list of the elements of the
+    value [x] of type [ty]: [[leaf ty x]] if [ty] is not an array type with
+    a Boolean or bit-vector index, or if it has too many elements, and
+    otherwise the concatenation of the lists of the elements, in the same
+    way, of the element [select ty x i] at each index [i], in the order of
+    the indices. The list has at most 256 elements: those of an array with
+    an index of 8 bits. *)
+val array_elements :
+  (Type.t -> 'a -> 'b) -> (Type.t -> 'a -> Term.t -> 'a) -> Type.t -> 'a ->
+  'b list
+
+(** [elementwise_eq ty a b] is a term equivalent to [a = b], for terms of
+    type [ty]: the conjunction of the equalities between the elements of
+    [a] and [b] in {!array_elements}, the value of a constant array being
+    its element at every index. It is equivalent by extensionality, and is
+    [a = b] if [ty] is not an array type that is expanded. The terms may
+    have bound variables. *)
+val elementwise_eq : Type.t -> Term.t -> Term.t -> Term.t
+
 (** [canonical_array_value ty t] is the array value [t], a constant array
     with stores of constant indices and values, as solvers give the value
     of an array, in a canonical form for the array type [ty]: two values
