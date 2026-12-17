@@ -270,7 +270,9 @@ let ubv_mult (bv1 : t) (bv2 : t) : t =
     num_to_ubv (Numeral.of_int (List.length bv1)) prod
 
 
-(* Division *)
+(* Division. A division by zero returns, as in SMT-LIB, the bit-vector of all
+   ones if it is unsigned; if it is signed, one for a negative dividend, and
+   minus one, also all ones, otherwise *)
 let sbv_div (bv1 : t) (bv2 : t) : t =
   if ((List.length bv1) != (List.length bv2)) then
     raise ComparingUnequalBVs
@@ -279,6 +281,9 @@ let sbv_div (bv1 : t) (bv2 : t) : t =
     let num2 = bv_to_num' (Numeral.of_int (List.length bv2)) bv2 in
     let q = 
       (match num1, num2 with
+      | n1, n2 when Numeral.equal n2 Numeral.zero
+        -> if Numeral.lt n1 Numeral.zero then Numeral.one
+           else Numeral.neg Numeral.one
       | n1, n2 when ((Numeral.geq n1 Numeral.zero) && 
                      (Numeral.geq n2 Numeral.zero))
         -> Numeral.div n1 n2
@@ -306,23 +311,31 @@ let ubv_div (bv1 : t) (bv2 : t) : t =
   else
     let num1 = ubv_to_num' (Numeral.of_int (List.length bv1)) bv1 in
     let num2 = ubv_to_num' (Numeral.of_int (List.length bv2)) bv2 in
-    let q = Numeral.div num1 num2 in
-    num_to_ubv (Numeral.of_int (List.length bv1)) q
+    if Numeral.equal num2 Numeral.zero then f (List.length bv1)
+    else
+      let q = Numeral.div num1 num2 in
+      num_to_ubv (Numeral.of_int (List.length bv1)) q
 
 
-(* Remainder *)
+(* Remainder. The remainder of a division by zero is the dividend, as in
+   SMT-LIB *)
 let sbv_rem (bv1 : t) (bv2 : t) : t =
   if ((List.length bv1) != (List.length bv2)) then
     raise ComparingUnequalBVs
   else
     let num1 = bv_to_num' (Numeral.of_int (List.length bv1)) bv1 in
     let num2 = bv_to_num' (Numeral.of_int (List.length bv2)) bv2 in
-    let r = match (num1 < Numeral.zero, num2 < Numeral.zero) with
-    | false, false -> Numeral.rem num1 num2
-    | true, false -> Numeral.neg (Numeral.rem (Numeral.neg num1) num2)
-    | false, true -> Numeral.rem num1 (Numeral.neg num2)
-    | true, true -> Numeral.neg (Numeral.rem (Numeral.neg num1) (Numeral.neg num2)) in
-    num_to_bv (Numeral.of_int (List.length bv1)) r
+    if Numeral.equal num2 Numeral.zero then bv1
+    else
+      let r =
+        match (Numeral.lt num1 Numeral.zero, Numeral.lt num2 Numeral.zero) with
+        | false, false -> Numeral.rem num1 num2
+        | true, false -> Numeral.neg (Numeral.rem (Numeral.neg num1) num2)
+        | false, true -> Numeral.rem num1 (Numeral.neg num2)
+        | true, true ->
+          Numeral.neg (Numeral.rem (Numeral.neg num1) (Numeral.neg num2))
+      in
+      num_to_bv (Numeral.of_int (List.length bv1)) r
 
 let ubv_rem (bv1 : t) (bv2 : t) : t =
   if ((List.length bv1) != (List.length bv2)) then
@@ -330,8 +343,10 @@ let ubv_rem (bv1 : t) (bv2 : t) : t =
   else 
     let num1 = ubv_to_num' (Numeral.of_int (List.length bv1)) bv1 in
     let num2 = ubv_to_num' (Numeral.of_int (List.length bv2)) bv2 in
-    let r = Numeral.rem num1 num2 in
-    num_to_ubv (Numeral.of_int (List.length bv1)) r
+    if Numeral.equal num2 Numeral.zero then bv1
+    else
+      let r = Numeral.rem num1 num2 in
+      num_to_ubv (Numeral.of_int (List.length bv1)) r
 
 
 (* Remainder with the sign of the divisor: bvsmod of SMT-LIB. The remainder of

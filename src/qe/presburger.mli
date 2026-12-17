@@ -21,10 +21,13 @@
     @author Ruoyu Zhang
 *)
 
-(** Formula is not in linear integer arithmetic *)
+(** Formula is not a conjunction of literals in linear integer arithmetic *)
 exception Not_in_LIA
 
-(** Normalize the term into a Presburger formula *)
+(** Normalize the term into a Presburger formula
+
+    Raise [Not_in_LIA] if the term is not a conjunction of literals in linear
+    integer arithmetic. *)
 val to_presburger : Var.t list -> Term.t -> Poly.cformula
 
 (** Convert a polynomial to a term *)
