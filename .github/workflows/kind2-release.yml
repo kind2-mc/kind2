@@ -114,7 +114,7 @@ jobs:
           - name: macos-x86_64
             os: macos-15-intel
           - name: macos-arm64
-            os: macos-latest
+            os: macos-15
           - name: windows-x86_64
             os: windows-latest
 

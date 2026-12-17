@@ -34,7 +34,7 @@ jobs:
             os: macos-15-intel
             ocaml-version: 5.5.1
           - name: macos-arm64
-            os: macos-latest
+            os: macos-15
             ocaml-version: 5.5.1
           - name: windows-x86_64
             os: windows-latest
