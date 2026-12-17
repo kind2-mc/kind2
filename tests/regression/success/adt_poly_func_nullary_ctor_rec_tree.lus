@@ -1,0 +1,13 @@
+datatype Tree<T> = Leaf(v: T) | Node(l: Tree<T>, r: Tree<T>);
+datatype Option<T> = None | Some(value: T);
+
+function F<T>(x: T) returns (y: Option<Tree<T>>);
+let
+  y = None@<Tree<T>>;
+tel
+
+node main(x: int) returns (ok: bool);
+let
+  ok = F(x) = None@<Tree<int>>;
+  check ok;
+tel

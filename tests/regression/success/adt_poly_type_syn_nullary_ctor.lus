@@ -1,0 +1,7 @@
+datatype Option<T> = None | Some(value: T);
+type NN<T> = subtype { o: Option<T> | o <> None@<T> };
+
+node main(x: NN<int>) returns ();
+let
+  check Some?(x);
+tel

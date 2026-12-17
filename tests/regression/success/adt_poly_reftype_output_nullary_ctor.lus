@@ -1,0 +1,15 @@
+datatype Option<T> = None | Some(value: T);
+datatype P<T> = A(a: T) | B(b: T, c: int);
+
+node G<T>(x: T) returns (y: subtype { o: Option<T> | o = None@<T> }; z: subtype { p: P<T> | p = B(x, 0) });
+let
+  y = None@<T>;
+  z = B(x, 0);
+tel
+
+node main(a: int^2) returns ();
+var y: Option<int^2>; z: P<int^2>;
+let
+  y, z = G(a);
+  check None?(y) and B?(z);
+tel

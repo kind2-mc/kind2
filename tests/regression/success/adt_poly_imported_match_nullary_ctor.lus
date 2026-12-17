@@ -1,0 +1,18 @@
+datatype Opt<T> = None | Some (s: T);
+
+node imported nd<T> (d: T) returns (t: Opt<T>);
+(*@contract guarantee t = Some(d) or t = None@<T>; *)
+
+node use<T> (d: T) returns (r: T);
+let
+  r = match nd@<T>(d) with
+      | None : d
+      | Some (v) : v
+      end;
+tel
+
+node main (x: int) returns (ok: bool);
+let
+  ok = use@<int>(x) = x;
+  check "ok" ok;
+tel
