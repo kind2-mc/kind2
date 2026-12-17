@@ -222,7 +222,7 @@ let extract uf_defs env term =
         (* Obtain new accumulator and new terms to extract *)
         let accum', stack' =
           try extract_term_flat accum polarity (Term.T.destruct term)
-          with Invalid_argument _ -> accum, []
+          with Invalid_argument _ -> keep_term accum polarity term, []
         in
 
         (* Mark polarity of term as visited *)
@@ -233,6 +233,35 @@ let extract uf_defs env term =
           
         (* Continue extracting with changed accumulator *)
         extract_term accum' (List.rev_append stack' tl)
+
+
+  (* Keep a term as it is, without choosing a path in it, because the model
+     does not give a value to one of its subterms. Dropping the term instead
+     would leave a conjunction that does not imply the formula.
+
+     Boolean variables are eliminated from the Boolean literals only, apart
+     from the other terms, so the term must not have any: replace them by
+     their values in the model, and add the literals for these values. *)
+  and keep_term (bool, int) polarity term =
+
+    let bool', subst =
+      Var.VarSet.fold
+        (fun v (bool, subst) ->
+           if Type.is_bool (Var.type_of_var v) then
+             let t = Term.mk_var v in
+             let value = Eval.bool_of_value (eval_term t) in
+             (Term.TermSet.add (if value then t else Term.mk_not t) bool,
+              (v, Term.mk_bool value) :: subst)
+           else
+             (bool, subst))
+        (Term.vars_of_term term)
+        (bool, [])
+    in
+
+    let term' = Term.apply_subst subst term in
+
+    (bool',
+     Term.TermSet.add (if polarity then term' else Term.mk_not term') int)
 
 
   and extract_term_flat ((bool, int) as accum) polarity = function 
@@ -856,23 +885,10 @@ let extract uf_defs env term =
       | Term.T.App (sym, args) when Symbol.node_of_symbol sym = `ITE -> (
         match args with
         | [p; t; f] -> (
-          (* Evaluate predicate to true or false *)
-          if
-            try
-
-              Eval.bool_of_value (eval_term p)
-
-            with Invalid_argument s ->
-
-              Debug.extract
-                  "%s for@ %a@ evaluating@ %a"
-                  s
-                  Term.pp_print_term p
-                  Term.pp_print_term (Term.construct fterm);
-
-              assert false
-
-          then
+          (* Evaluate predicate to true or false. If the model does not give
+             it a value, [Invalid_argument] is raised and the whole atom is
+             kept, see [keep_term] *)
+          if Eval.bool_of_value (eval_term p) then
 
             let t', t = extract_term_atom_node (Term.T.destruct t) in
 

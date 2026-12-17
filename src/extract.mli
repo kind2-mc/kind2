@@ -26,7 +26,11 @@
     Assumption: the formula is satisfiable under the given partial
     assignment. Then, return an active path [g] in the formula [f],
     that is, a formula [g] that must be satisfied if the formula [f] is
-    satisfied. *)
+    satisfied.
+
+    The conjunction returned implies the formula [f]: a subformula the model
+    does not give a value to is kept as it is. The first list has the literals
+    of Boolean variables, the second one the other terms. *)
 val extract : (UfSymbol.t * (Var.t list * Term.t)) list -> Model.t -> Term.t -> Term.t list * Term.t list
 
 (* 
