@@ -68,8 +68,20 @@ type t = {
   apps : Term.t Term.TermHashtbl.t
 }
 
-(* A path is a map of state variables to assignments *)
-type path = value list SVT.t
+(* The assignments to the state variables at each step, and the values of
+   applications to constants, which are the same at all steps *)
+type path = {
+  path_vars : value list SVT.t ;
+  path_apps : Term.t Term.TermHashtbl.t
+}
+
+(* A path as association lists *)
+type trace = {
+  trace_vars : (StateVar.t * value list) list ;
+  trace_apps : (Term.t * Term.t) list
+}
+
+let empty_trace = { trace_vars = [] ; trace_apps = [] }
 
 
 let pp_print_decimal =
@@ -450,6 +462,15 @@ let pp_print_value_json ?as_type ppf = function
       try pp_print_map_as_json as_type ppf m
       with Not_found -> ()
 
+(* Pretty-print the values of applications *)
+let pp_print_applications ppf apps =
+  Term.TermHashtbl.iter
+    (fun app value ->
+      Format.fprintf ppf
+        "@[<hv 2>%a =@ %a@]@." Term.pp_print_term app Term.pp_print_term value
+    )
+    apps
+
 (* Pretty-print a model *)
 let pp_print_model ppf model = 
   VT.iter
@@ -460,12 +481,27 @@ let pp_print_model ppf model =
         (pp_print_value ~as_type:(Var.type_of_var v)) value
     )
     model.vars ;
-  Term.TermHashtbl.iter
-    (fun app value ->
-      Format.fprintf ppf
-        "@[<hv 2>%a =@ %a@]@." Term.pp_print_term app Term.pp_print_term value
-    )
-    model.apps
+  pp_print_applications ppf model.apps
+
+(* The values of the applications in the model *)
+let applications model =
+  Term.TermHashtbl.fold
+    (fun app value acc -> (app, value) :: acc) model.apps []
+
+(* The applications with one value only, each once, and whether some have
+   several *)
+let consistent_applications apps =
+  let values = Term.TermHashtbl.create 7 in
+  let conflicting =
+    List.filter (fun (app, value) ->
+      match Term.TermHashtbl.find_opt values app with
+      | Some value' -> not (Term.equal value value')
+      | None -> Term.TermHashtbl.add values app value ; false
+    ) apps
+  in
+  List.iter (fun (app, _) -> Term.TermHashtbl.remove values app) conflicting ;
+  Term.TermHashtbl.fold (fun app value acc -> (app, value) :: acc) values [],
+  conflicting <> []
 
 (* Pretty-print a path *)
 let pp_print_path ppf path = 
@@ -477,7 +513,8 @@ let pp_print_path ppf path =
         (pp_print_list (pp_print_value
                           ~as_type:(StateVar.type_of_state_var sv)) ", ") l
     )
-    path
+    path.path_vars ;
+  pp_print_applications ppf path.path_apps
 
 (* Create a model of the given size *)
 let create sz =
@@ -495,7 +532,8 @@ let copy model =
   { vars = VT.copy model.vars ; apps = Term.TermHashtbl.copy model.apps }
 
 (* Create a path of the given size *)
-let create_path sz = SVT.create sz
+let create_path sz =
+  { path_vars = SVT.create sz ; path_apps = Term.TermHashtbl.create 0 }
 
 (* Import a variable assignment from a different instance *)
 let import_value = function
@@ -531,43 +569,36 @@ let to_list m =
     []
 
 
-(* Create a path of an association list *)
-let path_of_list l = 
-
-  (* Create hash table of initial size *)
-  let path = SVT.create 7 in
-
-  (* Add associations from list to hash table *)
-  List.iter 
-    (fun (v, t) -> SVT.add path v t)
-    l;
-
-  (* Return hash table *)
+(* Create a path of a trace *)
+let path_of_trace { trace_vars ; trace_apps } =
+  let path = create_path 7 in
+  List.iter (fun (sv, values) -> SVT.add path.path_vars sv values) trace_vars ;
+  List.iter
+    (fun (app, value) -> Term.TermHashtbl.replace path.path_apps app value)
+    trace_apps ;
   path
 
 
-(* Create a path of an association list *)
-let path_of_term_list l = 
-
-  (* Create hash table of initial size *)
-  let path = SVT.create 7 in
-
-  (* Add associations from list to hash table *)
-  List.iter 
-    (fun (v, t) -> SVT.add path v (List.map (fun t -> Term t) t))
-    l;
-
-  (* Return hash table *)
-  path
+(* Return the trace of a path *)
+let trace_of_path { path_vars ; path_apps } =
+  { trace_vars =
+      SVT.fold (fun sv values acc -> (sv, values) :: acc) path_vars [] ;
+    trace_apps =
+      Term.TermHashtbl.fold
+        (fun app value acc -> (app, value) :: acc) path_apps [] }
 
 
-(* Return an association list with the assignments of the path *)
-let path_to_list p = 
-
-  SVT.fold
-    (fun sv t_or_l a -> (sv, t_or_l) :: a)
-    p
-    []
+(* Import a trace from a different instance. [rev_map] rather than [map]: a
+   trace can be long enough for the stack to matter. *)
+let import_trace { trace_vars ; trace_apps } =
+  { trace_vars =
+      List.rev_map (fun (sv, values) ->
+        StateVar.import sv, List.rev_map import_value values |> List.rev
+      ) trace_vars
+      |> List.rev ;
+    trace_apps =
+      List.map (fun (app, value) -> Term.import app, Term.import value)
+        trace_apps }
 
 
 let find_value_vi vi model =
@@ -663,7 +694,7 @@ let path_from_model state_vars model k =
   path_from_model' state_vars k;
 
   (* Return path *)
-  path
+  { path_vars = path ; path_apps = Term.TermHashtbl.copy model.apps }
 
 
 (* Return the length of the paths *)
@@ -677,7 +708,7 @@ let path_length path =
        let r = List.length l in
        assert (a < 0 || r = a);
        r)
-    path
+    path.path_vars
     (- 1)
 
 
@@ -688,7 +719,10 @@ let model_at_k_of_path path k =
   let k_int = Numeral.to_int k in
 
   (* Create hash table of same size *)
-  let model = create (SVT.length path) in 
+  let model =
+    { vars = VT.create (SVT.length path.path_vars) ;
+      apps = Term.TermHashtbl.copy path.path_apps }
+  in
 
   (* Iterate over path and add to model *)
   SVT.iter
@@ -711,7 +745,7 @@ let model_at_k_of_path path k =
        (* Add assignment to variable to model *)
        VT.add model.vars var t_or_l)
 
-    path;
+    path.path_vars;
 
   (* Return created model *)
   model
@@ -732,7 +766,9 @@ let models_of_path path =
 
            (* Create a model for each step in the path *)
            List.map
-             (fun _ -> create (SVT.length path))
+             (fun _ ->
+                { vars = VT.create (SVT.length path.path_vars) ;
+                  apps = Term.TermHashtbl.copy path.path_apps })
              sv_path 
 
          else
@@ -779,7 +815,7 @@ let models_of_path path =
        models)
 
     (* Assignments to all state variables *)
-    path
+    path.path_vars
 
     (* Initialize list of models *)
     []

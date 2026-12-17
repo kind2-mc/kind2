@@ -75,5 +75,5 @@ val compute_deadlocking_trace_and_conflict :
   Var.t list ->
   Var.t list ->
   unrealizable_result ->
-  ((StateVar.t * Model.value list) list * ModelElement.loc_core)
+  (Model.trace * ModelElement.loc_core)
 

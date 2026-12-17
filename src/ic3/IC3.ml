@@ -33,14 +33,19 @@ let division_terms =
    [evaluated] are the terms of the frames, the cubes and the clauses to
    evaluate in the model, at the offsets they are evaluated at. The
    generalization substitutes the definitions of the primed variables, so
-   that they have divisions the system does not have, such as [(div 0 y)]. *)
-let get_var_values ?evaluated solver bounds vars =
-  (* The divisions over the variables read: the others may not be declared *)
-  let divisions =
-    match !(division_terms ()) with
+   that they have divisions the system does not have, such as [(div 0 y)].
+
+   [applications] are the terms to read the values of, instead of the
+   divisions. *)
+let get_var_values ?evaluated ?applications solver bounds vars =
+  (* By default, the divisions over the variables read: the others may not be
+     declared *)
+  let applications =
+    match applications, !(division_terms ()) with
+    | Some terms, _ -> terms
     (* The terms have no divisions by zero if the system has none *)
-    | [] -> []
-    | terms ->
+    | None, [] -> []
+    | None, terms ->
       let terms =
         match evaluated with
         | None -> terms
@@ -59,7 +64,7 @@ let get_var_values ?evaluated solver bounds vars =
   in
   try
     SMTSolver.get_var_values
-      ~array_limit:(`Raise SMTSolver.max_array_elements) ~divisions
+      ~array_limit:(`Raise SMTSolver.max_array_elements) ~applications
       solver bounds vars
   with SMTSolver.Too_many_array_elements ->
     raise (UnsupportedFeature (Format.sprintf
@@ -2839,7 +2844,7 @@ let has_arrays trans_sys =
 let no_cex_path trans_sys =
   (* With function symbols abstracted in the generalization, a state of the
      trace may be reachable only with another interpretation of the symbols
-     than that of the states before it (see [check_cex_with_ufs]) *)
+     than that of the states before it (see [check_cex]) *)
   if not (UfSymbol.UfSymbolSet.is_empty !(abstracted_ufs ())) then
     raise (UnsupportedFeature
       "IC3QE stops: the counterexample found is spurious, as it \
@@ -2848,6 +2853,12 @@ let no_cex_path trans_sys =
     raise (UnsupportedFeature
       "IC3QE stops: no concrete counterexample is found along the trace \
        of blocking clauses")
+  (* The checks may also give different values to a division by zero *)
+  else if !(division_terms ()) <> [] then
+    raise (UnsupportedFeature
+      "IC3QE stops: no concrete counterexample is found along the trace \
+       of blocking clauses, which may interpret a division by zero \
+       differently at different steps")
   else
     assert false
 
@@ -2857,13 +2868,12 @@ let no_cex_path trans_sys =
    is a check of its own. It is checked as a whole on the system, with the
    symbols, unrolled to its length: a path there that falsifies one of the
    properties [props] is the counterexample returned, and if there is none,
-   the counterexample was spurious and IC3QE stops. *)
-let check_cex_with_ufs trans_sys props cex_path =
-  let k =
-    match cex_path with
-    | (_, values) :: _ -> Numeral.of_int (List.length values - 1)
-    | [] -> Numeral.zero
-  in
+   the counterexample was spurious and IC3QE stops.
+
+   The same goes for a counterexample with different values for a division of
+   the same number by zero. *)
+let check_cex trans_sys props cex_path =
+  let k = Numeral.of_int (max 0 (Property.length_of_cex cex_path - 1)) in
   let solver =
     SMTSolver.create_instance ~produce_models:true
       (TransSys.get_logic trans_sys) (Flags.Smt.solver ())
@@ -2887,26 +2897,51 @@ let check_cex_with_ufs trans_sys props cex_path =
     SMTSolver.assert_term solver
       (Term.mk_or
          (List.map (fun (_, t) -> Term.mk_not (Term.bump_state k t)) props)) ;
-    if SMTSolver.check_sat solver then
+    let is_sat =
+      try SMTSolver.check_sat solver
+      with SMTSolver.Unknown ->
+        raise (UnsupportedFeature
+          "IC3QE stops: the solver cannot tell whether the counterexample \
+           found is spurious")
+    in
+    if is_sat then
       let model =
-        get_var_values solver
+        get_var_values
+          ~applications:
+            (TransSys.applications_of_bounds trans_sys Numeral.zero k)
+          solver
           (TransSys.get_state_var_bounds trans_sys)
           (TransSys.vars_of_bounds trans_sys Numeral.zero k)
       in
       Model.path_from_model (TransSys.state_vars trans_sys) model k
-      |> Model.path_to_list
+      |> Model.trace_of_path
     else
       raise (UnsupportedFeature
         "IC3QE stops: the counterexample found is spurious, as it \
-         interprets a function symbol differently at different steps"))
+         interprets a function symbol or a division by zero differently at \
+         different steps"))
 
-(* Extract a concrete counterexample from a sequence of blocking
-   clauses *)
+(* Extract a concrete counterexample from a sequence of blocking clauses,
+   and whether its steps give different values to a division by zero *)
 let extract_cex_path solver trans_sys trace = 
 
   SMTSolver.trace_comment
     solver
     "extract_cex_path: extracting concrete counterexample trace.";
+
+  (* The values of the divisions by zero in the models of all the steps,
+     which are models of different checks *)
+  let applications = ref [] in
+  let read_model solver =
+    let model =
+      get_var_values
+        solver
+        (TransSys.get_state_var_bounds trans_sys)
+        (TransSys.vars_of_bounds trans_sys Numeral.zero Numeral.one)
+    in
+    applications := List.rev_append (Model.applications model) !applications ;
+    model
+  in
 
   (* Need to copy clauses, may have been subsumed meanwhile *)
   let trace = List.map C.copy_clause trace in
@@ -2940,10 +2975,7 @@ let extract_cex_path solver trans_sys trace =
             let path', state = 
               add_to_path
                 (* SMTSolver.get_model solver *)
-                (get_var_values
-                   solver
-                   (TransSys.get_state_var_bounds trans_sys)
-                   (TransSys.vars_of_bounds trans_sys Numeral.zero Numeral.one))
+                (read_model solver)
                 path
                 (TransSys.state_vars trans_sys)
                 Numeral.one
@@ -3001,10 +3033,7 @@ let extract_cex_path solver trans_sys trace =
                  constraint for state *)
               add_to_path
                 (* SMTSolver.get_model solver *)
-                (get_var_values
-                   solver
-                   (TransSys.get_state_var_bounds trans_sys)
-                   (TransSys.vars_of_bounds trans_sys Numeral.zero Numeral.one))
+                (read_model solver)
                 []
                 (TransSys.state_vars trans_sys)
                 Numeral.zero)
@@ -3034,7 +3063,11 @@ let extract_cex_path solver trans_sys trace =
 
   (* Extract concrete counterexample starting in a state leading to
      the first blocking clause *)
-  extract_cex_path' init_path actlit_p0_state_init trace
+  let trace_vars = extract_cex_path' init_path actlit_p0_state_init trace in
+  let trace_apps, conflicting =
+    Model.consistent_applications !applications
+  in
+  { Model.trace_vars ; trace_apps }, conflicting
 
 
 (* 
@@ -3108,7 +3141,7 @@ let rec restart_loop solver input_sys aparam trans_sys props predicates =
 
             (* Extract counterexample from sequence of blocking
                clauses *)
-            let cex_path =
+            let cex_path, conflicting =
               try
                 extract_cex_path
                   solver
@@ -3118,8 +3151,11 @@ let rec restart_loop solver input_sys aparam trans_sys props predicates =
                 no_cex_path trans_sys
             in
             let cex_path =
-              if UfSymbol.UfSymbolSet.is_empty !(abstracted_ufs ()) then cex_path
-              else check_cex_with_ufs trans_sys props cex_path
+              if
+                conflicting
+                || not (UfSymbol.UfSymbolSet.is_empty !(abstracted_ufs ()))
+              then check_cex trans_sys props cex_path
+              else cex_path
             in
 (*
             debug ic3
@@ -3146,7 +3182,7 @@ let rec restart_loop solver input_sys aparam trans_sys props predicates =
                           with 
                             | Eval.ValBool false -> true
                             | _ -> false)
-                       (Model.path_of_list cex_path)
+                       (Model.path_of_trace cex_path)
 
                    then
 
@@ -3294,6 +3330,8 @@ let bmc_checks solver input_sys aparam trans_sys props bound =
     let model =
       (* SMTSolver.get_model solver *)
       get_var_values
+        ~applications:
+          (TransSys.applications_of_bounds trans_sys Numeral.zero Numeral.one)
         solver
         (TransSys.get_state_var_bounds trans_sys)
         (TransSys.vars_of_bounds trans_sys Numeral.zero Numeral.one)
@@ -3379,7 +3417,7 @@ let bmc_checks solver input_sys aparam trans_sys props bound =
           List.iter
             (fun (s, _) ->
                KEvent.prop_status
-                 (Property.PropFalse (Model.path_to_list cex))
+                 (Property.PropFalse (Model.trace_of_path cex))
                  input_sys
                  aparam 
                  trans_sys

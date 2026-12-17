@@ -46,13 +46,13 @@ val set_relay_log : unit -> unit
 
     Should only be used by step for sending the cex, and invariant manager to
     actually print it. *)
-val log_step_cex : Lib.kind_module -> Lib.log_level -> 'a InputSystem.t -> Analysis.param -> TransSys.t -> string -> (StateVar.t * Model.value list) list -> unit
+val log_step_cex : Lib.kind_module -> Lib.log_level -> 'a InputSystem.t -> Analysis.param -> TransSys.t -> string -> Model.trace -> unit
 
 (** Log a disproved property
 
     Should only be used by the invariant manager, other modules must use
     {!prop_status} to send it as a message. *)
-val log_disproved : Lib.kind_module -> Lib.log_level -> 'a InputSystem.t -> Analysis.param -> TransSys.t -> string -> (StateVar.t * Model.value list) list -> unit 
+val log_disproved : Lib.kind_module -> Lib.log_level -> 'a InputSystem.t -> Analysis.param -> TransSys.t -> string -> Model.trace -> unit 
 
 (** Log a proved property
 
@@ -131,17 +131,17 @@ val pp_print_trace_pt :
   ?title:string -> ?color:string -> bool (* dump *)
   -> Lib.log_level -> 'a InputSystem.t -> Analysis.param -> TransSys.t
   -> string option (* property *) -> bool (* disproved *) -> Format.formatter
-  -> (StateVar.t * Model.value list) list -> unit
+  -> Model.trace -> unit
 
 val pp_print_trace_xml :
   ?tag:string -> 'a InputSystem.t -> Analysis.param -> TransSys.t
   -> string option (* property *) -> bool (* disproved *) -> Format.formatter
-  -> (StateVar.t * Model.value list) list -> unit
+  -> Model.trace -> unit
 
 val pp_print_trace_json :
   ?object_name:string -> 'a InputSystem.t -> Analysis.param -> TransSys.t
   -> string option (* property *) -> bool (* disproved *) -> Format.formatter
-  -> (StateVar.t * Model.value list) list -> unit
+  -> Model.trace -> unit
 
 (** {1 Events} *)
 
@@ -150,7 +150,7 @@ val pp_print_trace_json :
 type event = 
   | Invariant of string list * Term.t * Certificate.t * bool
   | PropStatus of string * Property.prop_status
-  | StepCex of string * (StateVar.t * Model.value list) list
+  | StepCex of string * Model.trace
 
 (** Pretty-print an event *)
 val pp_print_event : Format.formatter -> event -> unit
@@ -171,7 +171,7 @@ val invariant : string list -> Term.t -> Certificate.t -> bool -> unit
 (** Broadcast a step cex *)
 val step_cex :
   'a InputSystem.t -> Analysis.param -> TransSys.t -> string ->
-  (StateVar.t * Model.value list) list -> unit
+  Model.trace -> unit
 
 (** Broadcast a property status *)
 val prop_status : Property.prop_status -> 'a InputSystem.t -> Analysis.param -> TransSys.t -> string -> unit
@@ -182,7 +182,7 @@ val prop_status : Property.prop_status -> 'a InputSystem.t -> Analysis.param -> 
 val prop_invariant : TransSys.t -> string -> Certificate.t -> Term.TermSet.t
 
 (* Log a property disproved during the computation of a Minimal Cut Set *)
-val cex_wam : (StateVar.t * Model.value list) list -> (string * bool) list -> 'a InputSystem.t -> Analysis.param -> TransSys.t -> string -> unit
+val cex_wam : Model.trace -> (string * bool) list -> 'a InputSystem.t -> Analysis.param -> TransSys.t -> string -> unit
 
 (* Log a proven property during the computation of a Minimal Cut Set *)
 val proved_wam : Certificate.t -> TransSys.t -> string -> unit
@@ -191,7 +191,7 @@ val proved_wam : Certificate.t -> TransSys.t -> string -> unit
 val unknown_wam : TransSys.t -> string -> unit
 
 (** Broadcast an execution path *)
-val execution_path : ?full_contract:bool -> 'a InputSystem.t -> TransSys.t -> (StateVar.t * Model.value list) list -> unit
+val execution_path : ?full_contract:bool -> 'a InputSystem.t -> TransSys.t -> Model.trace -> unit
 
 (** Broadcast a termination message *)
 val terminate : unit -> unit 
@@ -293,7 +293,7 @@ val pp_print_user_node_name: 'a InputSystem.t -> Format.formatter -> Scope.t -> 
 
 val pp_print_path_pt :
   ?full_contract:bool -> 'a InputSystem.t -> TransSys.t ->
-  Format.formatter -> (StateVar.t * Model.value list) list -> unit
+  Format.formatter -> Model.trace -> unit
 
 (* 
    Local Variables:

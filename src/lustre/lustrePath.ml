@@ -38,7 +38,7 @@ module Slicing = LustreSlicing
 type t =
   Node of
     N.t *
-    Model.path *
+    Model.value list SVT.t *
     (string * Type.t * Model.value list) list * (* Required modes: conjunction of all the requires clauses of a mode *)
     (string * Type.t * Model.value list) list * (* Ensured modes: conjunction of all the ensures  clauses of a mode *)
     (string * Type.t * Model.value list) list * (* Assumptions *)
@@ -323,10 +323,11 @@ let map_top_or_reconstruct_and_add
   node
   trans_sys
   instances
-  model
+  path
   model'
   locals
 =
+  let model = path.Model.path_vars in
   (* Set of local variable to reconstruct *)
   let to_reconstruct =
     List.fold_left
@@ -354,7 +355,7 @@ let map_top_or_reconstruct_and_add
       (* Create fresh list of models, one for each step on the path,
          that can be modified locally for reconstructing values
          of local varibles *)
-      Model.models_of_path model
+      Model.models_of_path path
     in
 
     reconstruct_and_add
@@ -510,13 +511,15 @@ let fill_empty_modes t_max modes =
 let node_path_of_instance
     const_map
     first_is_init
-    model_top
+    path_top
     ({
       N.inputs; N.outputs; N.locals; N.contract
     } as node)
     trans_sys
     instances
     subnodes =
+
+  let model_top = path_top.Model.path_vars in
 
   (* Format.printf "node_path_of_instance@.@." ; *)
 
@@ -551,7 +554,7 @@ let node_path_of_instance
 
   (* Create a path for the state variables of the node *)
   let model = 
-    Model.create_path
+    SVT.create
       (D.cardinal inputs + 
        D.cardinal outputs +
        List.length call_conds +
@@ -599,7 +602,7 @@ let node_path_of_instance
     node
     trans_sys
     instances
-    model_top
+    path_top
     model
     ((D.singleton D.empty_index node.N.init_flag) :: locals)
   ;

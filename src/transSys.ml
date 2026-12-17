@@ -1970,26 +1970,44 @@ let named_terms_list_of_bound l i =
 let props_list_of_bound t i = 
   named_terms_list_of_bound t.properties i
 
-(* The divisions in the terms that may be by zero, as terms with two
-   arguments, with the definitions of the system inlined *)
-let divisions_of_terms trans_sys terms =
+(* Whether a divisor may be zero: only a literal and its negations are known
+   not to be. [Term.is_decimal] also accepts a division of constants, which may
+   be by zero itself. The term may be a bound variable, which [Term.destruct]
+   fails for. *)
+let rec may_be_zero t =
+  match Term.node_of_term t with
+  | Term.T.Leaf s when Symbol.is_numeral s ->
+    Numeral.(equal (Symbol.numeral_of_symbol s) zero)
+  | Term.T.Leaf s when Symbol.is_decimal s ->
+    Decimal.(equal (Symbol.decimal_of_symbol s) zero)
+  | Term.T.Node (s, [a]) when s == Symbol.s_minus -> may_be_zero a
+  | _ -> true
+
+(* The function symbols that have no definition in the system, of scalar
+   arguments and a scalar value *)
+let scalar_function_symbols trans_sys =
+  let is_scalar ty =
+    Type.is_bool ty || Type.is_int ty || Type.is_int_range ty
+    || Type.is_real ty || Type.is_enum ty
+    || Type.is_bitvector ty || Type.is_ubitvector ty
+  in
+  fold_subsystems ~include_top:true (fun acc ts ->
+    List.fold_left (fun acc uf ->
+      if is_scalar (UfSymbol.res_type_of_uf_symbol uf)
+      && List.for_all is_scalar (UfSymbol.arg_type_of_uf_symbol uf)
+      then UfSymbol.UfSymbolSet.add uf acc else acc
+    ) acc (get_function_symbols ts)
+  ) UfSymbol.UfSymbolSet.empty trans_sys
+
+(* The applications in the terms that SMT-LIB leaves the value of to the
+   solver, with the definitions of the system inlined: the divisions that may
+   be by zero, as terms with two arguments, and the applications of the
+   function symbols [ufs] *)
+let unspecified_applications_of_terms trans_sys ufs terms =
   let uf_defs = uf_defs trans_sys in
   let found = Term.TermHashtbl.create 17 in
   let memo = Term.TermHashtbl.create 17 in
-  (* Literals and their negations only: [Term.is_decimal] also accepts a
-     division of constants, which may be by zero itself *)
-  let rec is_nonzero_constant t =
-    match Term.destruct t with
-    | Term.T.Const s when Symbol.is_numeral s ->
-      not Numeral.(equal (Symbol.numeral_of_symbol s) zero)
-    | Term.T.Const s when Symbol.is_decimal s ->
-      not Decimal.(equal (Symbol.decimal_of_symbol s) zero)
-    | Term.T.App (s, [a]) when s == Symbol.s_minus -> is_nonzero_constant a
-    | _ -> false
-  in
-  let add t d =
-    if not (is_nonzero_constant d) then Term.TermHashtbl.replace found t ()
-  in
+  let add t = Term.TermHashtbl.replace found t () in
   let rec inline term =
     match Term.TermHashtbl.find_opt memo term with
     | Some t -> t
@@ -1998,7 +2016,11 @@ let divisions_of_terms trans_sys terms =
         Term.eval_t ~fail_on_quantifiers:true (fun flat args ->
           match flat with
           | Term.T.Var v -> Term.mk_var v
-          | Term.T.Const s -> Term.mk_const s
+          | Term.T.Const s ->
+            let t = Term.mk_const s in
+            if Symbol.is_uf s
+            && UfSymbol.UfSymbolSet.mem (Symbol.uf_of_symbol s) ufs then add t ;
+            t
           | Term.T.App (s, _) -> (
             match Symbol.node_of_symbol s, args with
             | `UF uf, _ when List.mem_assq uf uf_defs ->
@@ -2006,9 +2028,14 @@ let divisions_of_terms trans_sys terms =
               inline (Term.apply_subst (List.combine vars args) def)
             | (`INTDIV | `DIV | `MOD), n :: ds ->
               (* Divisions are left-associative *)
-              List.fold_left
-                (fun n d -> let t = Term.mk_app s [n; d] in add t d ; t)
-                n ds
+              List.fold_left (fun n d ->
+                let t = Term.mk_app s [n; d] in
+                if may_be_zero d then add t ;
+                t
+              ) n ds
+            | `UF uf, _ when UfSymbol.UfSymbolSet.mem uf ufs ->
+              let t = Term.mk_app s args in
+              add t ; t
             | _ -> Term.mk_app s args))
           term
       in
@@ -2022,25 +2049,74 @@ let divisions_of_terms trans_sys terms =
   List.iter collect terms ;
   Term.TermHashtbl.fold (fun t () acc -> t :: acc) found []
 
-(* The divisions of the system that may be by zero, over the variables at
-   offsets zero and one *)
+let divisions_of_terms trans_sys terms =
+  unspecified_applications_of_terms
+    trans_sys UfSymbol.UfSymbolSet.empty terms
+
+(* The applications of [unspecified_applications_of_terms] in the system, over
+   the variables at offsets zero and one *)
+let unspecified_applications trans_sys ufs =
+  let terms =
+    global_constraints trans_sys
+    @ init_of_bound None trans_sys Numeral.zero
+    :: trans_of_bound None trans_sys Numeral.one
+    :: List.map snd (props_list_of_bound trans_sys Numeral.zero)
+  in
+  let module M = struct exception Found end in
+  (* Most systems have none, which is told without inlining the definitions *)
+  let has_some t =
+    try
+      Term.map (fun _ t ->
+        ( match Term.node_of_term t with
+          | Term.T.Node (s, _ :: ds) -> (
+            match Symbol.node_of_symbol s with
+            | `INTDIV | `DIV | `MOD ->
+              if List.exists may_be_zero ds then raise M.Found
+            | `UF uf when UfSymbol.UfSymbolSet.mem uf ufs -> raise M.Found
+            | _ -> ())
+          | Term.T.Leaf s when Symbol.is_uf s
+              && UfSymbol.UfSymbolSet.mem (Symbol.uf_of_symbol s) ufs ->
+            raise M.Found
+          | _ -> ()) ;
+        t
+      ) t |> ignore ;
+      false
+    with M.Found -> true
+  in
+  if List.exists has_some terms
+  || List.exists (fun (_, (_, def)) -> has_some def) (uf_defs trans_sys)
+  then unspecified_applications_of_terms trans_sys ufs terms
+  else []
+
+(* The terms over one state, moved to each of the [states], and those over
+   the states zero and one, moved to each two consecutive ones *)
+let instances_at_states states terms =
+  let found = Term.TermHashtbl.create 17 in
+  terms |> List.iter (fun t ->
+    let add k = Term.TermHashtbl.replace found (Term.bump_state k t) () in
+    match Term.var_offsets_of_term t with
+    | Some l, Some u when Numeral.equal l u ->
+      List.iter (fun i -> add Numeral.(i - l)) states
+    | Some _, Some _ ->
+      List.iter (fun i ->
+        if Numeral.(i > zero) then add Numeral.(i - one)) states
+    | _ -> add Numeral.zero) ;
+  Term.TermHashtbl.fold (fun t () acc -> t :: acc) found []
+
 let division_terms trans_sys =
-  let divisions =
-    divisions_of_terms trans_sys
-      (global_constraints trans_sys
-       @ init_of_bound None trans_sys Numeral.zero
-       :: trans_of_bound None trans_sys Numeral.one
-       :: List.map snd (props_list_of_bound trans_sys Numeral.zero))
+  unspecified_applications trans_sys UfSymbol.UfSymbolSet.empty
+  |> instances_at_states Numeral.[zero; one]
+
+let applications_of_bounds trans_sys lbound ubound =
+  let rec states i =
+    if Numeral.(i > ubound) then [] else i :: states Numeral.(succ i)
   in
-  (* A formula on one state is evaluated in the other one, too *)
-  let bumped =
-    List.filter_map (fun t ->
-      match Term.var_offsets_of_term t with
-      | Some l, Some u when Numeral.equal l u ->
-        Some (Term.bump_state Numeral.(one - l - l) t)
-      | _ -> None) divisions
-  in
-  Term.TermSet.elements (Term.TermSet.of_list (divisions @ bumped))
+  unspecified_applications trans_sys (scalar_function_symbols trans_sys)
+  |> instances_at_states (states lbound)
+  |> List.filter (fun t ->
+    match Term.var_offsets_of_term t with
+    | Some l, _ -> Numeral.(l >= lbound)
+    | None, _ -> true)
 
 let props_list_of_bound_no_skip t i = 
   let props = 
@@ -2854,7 +2930,7 @@ let cutoffs_reached t cex =
   match cutoff_terms t with
   | [] -> []
   | cutoffs ->
-    let path = Model.path_of_list cex in
+    let path = Model.path_of_trace cex in
     let steps = List.init (Model.path_length path) Numeral.of_int in
     let reached_at term k =
       let model = Model.model_at_k_of_path path k in

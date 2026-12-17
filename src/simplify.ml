@@ -1747,6 +1747,14 @@ let value_of_division_by_zero model app constant_of_term default =
     default
 
 
+(* The normal form of [app], the application of an uninterpreted function:
+   the one of the value the model gives to it, or an atom if it gives none *)
+let nf_of_application simplify_term_node model app =
+  match Model.find_application model app with
+  | Some value -> Term.eval_t simplify_term_node value
+  | None -> atom_of_term app
+
+
 let real_division model args =
 
   (* Evaluate to a polynomial if all arguments are constant *)
@@ -2117,7 +2125,10 @@ let rec simplify_term_node ?(split_eq=false) default_of_var uf_defs model fterm 
                term')
 
           (* Uninterpreted constant *)
-          | `UF u -> atom_of_term (Term.mk_uf u [])
+          | `UF u ->
+            nf_of_application
+              (simplify_term_node default_of_var uf_defs model)
+              model (Term.mk_uf u [])
 
           (* Fail in remaining cases, which are not constants *)
           | _ -> assert false 
@@ -2181,7 +2192,9 @@ let rec simplify_term_node ?(split_eq=false) default_of_var uf_defs model fterm 
           (* Normal form for an uninterpreted function *)
           | `UF u ->
 
-            atom_of_term (Term.mk_uf u (List.map term_of_nf args))
+            nf_of_application
+              (simplify_term_node default_of_var uf_defs model)
+              model (Term.mk_uf u (List.map term_of_nf args))
 
 
           (* Boolean negation *)

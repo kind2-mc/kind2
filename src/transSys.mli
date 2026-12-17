@@ -469,7 +469,7 @@ val get_sofar_term: t -> Lib.position -> (Term.t * bool) option
 
 val get_max_depth : t -> int
 
-(*val map_cex_prop_to_subsystem : (Scope.t -> instance -> (StateVar.t * Model.value list) list ->  Model.value list -> Model.value list) -> t -> (StateVar.t * Model.value list) list -> Property.t -> t * instance list * (StateVar.t * Model.value list) list * Property.t *)
+(*val map_cex_prop_to_subsystem : (Scope.t -> instance -> Model.trace ->  Model.value list -> Model.value list) -> t -> Model.trace -> Property.t -> t * instance list * Model.trace * Property.t *)
 
 (** {1 State Variables} *)
 
@@ -748,6 +748,14 @@ val division_terms : t -> Term.t list
     have the offsets they have in the terms. *)
 val divisions_of_terms : t -> Term.t list -> Term.t list
 
+(** [applications_of_bounds t l u] are the applications of the system that
+    SMT-LIB leaves the value of to the solver, over the variables at the
+    offsets from [l] to [u]: those of {!division_terms}, and the applications
+    of the function symbols without a definition, if their arguments and
+    value are scalars. A counterexample needs their values to show those of
+    the streams that the system does not have as variables. *)
+val applications_of_bounds : t -> Numeral.t -> Numeral.t -> Term.t list
+
 (** Instantiate all properties to the bound, but only properties where
     the BMC engine CANNOT skip steps. This only includes invariant properties
     and reachability queries without lower bounds. *)
@@ -770,7 +778,7 @@ val set_prop_invariant : t -> string -> Certificate.t -> unit
 
 (** Mark property as false *)
 val set_prop_false :
-  t -> string -> (StateVar.t * Model.value list) list -> unit
+  t -> string -> Model.trace -> unit
 
 (** Mark property as k-true *)
 val set_prop_ktrue : t -> int -> string -> unit
@@ -842,7 +850,7 @@ val instantiate_term_all_levels:
     an instance of the function past its unrollings, whose outputs are left
     unconstrained, is executed at some step of the counterexample, which may
     therefore be spurious *)
-val cutoffs_reached : t -> (StateVar.t * Model.value list) list -> Scope.t list
+val cutoffs_reached : t -> Model.trace -> Scope.t list
 
 (** The recursive functions with a cutoff in the system *)
 val cutoff_functions : t -> Scope.t list

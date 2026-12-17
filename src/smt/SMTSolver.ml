@@ -841,39 +841,62 @@ let get_term_values_at_once s terms =
   | `Values _ -> failwith "Unexpected number of values in a get-value response"
   | r -> smt_error s r
 
-(* Set the values of the divisions by zero among [divisions], terms with two
-   arguments, in the model. The dividends and the values are read for the
-   divisions whose divisor is zero only. *)
-let set_division_values s model divisions =
-  let divisor t =
-    match Term.node_args_of_term t with [_; d] -> d | _ -> assert false
-  in
-  let dividend t = List.hd (Term.node_args_of_term t) in
-  (* The solver may give a negative number or a fraction as an application *)
+(* Set the values of [applications] in the model. Those of a division are
+   read only if its divisor is zero. *)
+let set_application_values s model applications =
+  (* Reduced to the form the evaluation gives to a constant *)
   let constants terms =
     get_term_values_at_once s terms
     |> List.map (fun (_, value) -> Simplify.simplify_term [] value)
   in
-  let is_constant t = Term.is_numeral t || Term.is_decimal t in
+  (* An application without arguments is a constant symbol *)
+  let destruct t =
+    match Term.destruct t with
+    | Term.T.App (s, args) -> s, args
+    | Term.T.Const s -> s, []
+    | _ -> invalid_arg "set_application_values"
+  in
+  let is_constant t =
+    Term.is_numeral t || Term.is_decimal t || Term.is_bool t
+    || Term.is_bitvector t
+  in
   let is_zero t =
     if Term.is_numeral t then Numeral.(equal (Term.numeral_of_term t) zero)
     else Term.is_decimal t && Decimal.(equal (Term.decimal_of_term t) zero)
   in
-  let by_zero =
-    List.combine divisions (constants (List.map divisor divisions))
-    |> List.filter (fun (_, d) -> is_zero d)
+  let divisions, others =
+    List.partition_map (fun t ->
+      let s, args = destruct t in
+      match Symbol.node_of_symbol s, args with
+      | (`INTDIV | `DIV | `MOD), [_; d] -> Left (t, d)
+      | _ -> Right t
+    ) applications
   in
-  let values = constants (List.map fst by_zero) in
-  List.combine by_zero (constants (List.map (fun (t, _) -> dividend t) by_zero))
-  |> List.iter2 (fun value ((t, zero), n) ->
-    if is_constant n && is_constant value then
-      Model.set_application model
-        (Term.mk_app (Term.node_symbol_of_term t) [n; zero]) value
-  ) values
+  let divisions_by_zero =
+    List.combine divisions (constants (List.map snd divisions))
+    |> List.filter_map (fun ((t, _), d) -> if is_zero d then Some t else None)
+  in
+  let applications = List.rev_append divisions_by_zero others in
+  (* The arguments of all the applications, in one query *)
+  let args =
+    constants (List.concat_map (fun t -> snd (destruct t)) applications)
+  in
+  let rec set args applications values =
+    match applications, values with
+    | t :: applications, value :: values ->
+      let s, args_t = destruct t in
+      let args_t, args = Lib.list_split (List.length args_t) args in
+      if List.for_all is_constant (value :: args_t) then
+        Model.set_application model
+          (if args_t = [] then t else Term.mk_app s args_t) value ;
+      set args applications values
+    | _ -> ()
+  in
+  set args applications (constants applications)
 
 
 (* Get model of the current context *)
-let get_var_values ?array_limit ?(divisions = []) s state_var_indexes vars =
+let get_var_values ?array_limit ?(applications = []) s state_var_indexes vars =
   let module S = (val s.solver_inst) in
 
   (* separate array variables *)
@@ -908,7 +931,7 @@ let get_var_values ?array_limit ?(divisions = []) s state_var_indexes vars =
       | r -> smt_error s r
   in
 
-  set_division_values s model divisions ;
+  set_application_values s model applications ;
 
   (* The number of array elements read so far, for [`Raise] *)
   let read = ref 0 in

@@ -88,9 +88,48 @@ let test_operations _ =
   check (Model.merge m m') (num 8) (div 7 0) ;
   keeps (Model.merge m' m)
 
+(* A path and a trace keep the values, and so do the models of its steps *)
+let test_paths _ =
+  let sv_x = Var.state_var_of_state_var_instance v_x in
+  let path = Model.path_from_model [sv_x] (model ()) Numeral.zero in
+  let trace = Model.trace_of_path path in
+  let check_path path =
+    check (Model.model_at_k_of_path path Numeral.zero) (num 3) (div 7 0) ;
+    List.iter (fun m -> check m (num 3) (div 7 0)) (Model.models_of_path path)
+  in
+  check_path path ;
+  check_path (Model.path_of_trace trace) ;
+  check_path (Model.path_of_trace (Model.import_trace trace))
+
+(* An application with several values has none *)
+let test_consistent _ =
+  let a, b = div 7 0, div 8 0 in
+  let apps, conflicting =
+    Model.consistent_applications [a, num 3; b, num 1; a, num 3]
+  in
+  assert_bool "no conflict" (not conflicting) ;
+  assert_equal 2 (List.length apps) ;
+  let apps, conflicting =
+    Model.consistent_applications [a, num 3; b, num 1; a, num 4; a, num 3]
+  in
+  assert_bool "conflict" conflicting ;
+  assert_equal 1 (List.length apps) ;
+  assert_equal ~cmp:Term.equal (num 1) (List.assq b apps)
+
+(* A function symbol without a definition *)
+let test_function _ =
+  let f = UfSymbol.mk_uf_symbol "f" [Type.t_int] Type.t_int in
+  let m = model () in
+  Model.set_application m (Term.mk_uf f [num 7]) (num 2) ;
+  check m (num 3)
+    (Term.mk_plus [num 1; Term.mk_uf f [Term.mk_var v_x]])
+
 let () =
   run_test_tt_main ("division by zero" >::: [
     "values" >:: test_values ;
     "fraction" >:: test_fraction ;
-    "operations" >:: test_operations
+    "operations" >:: test_operations ;
+    "paths" >:: test_paths ;
+    "consistent" >:: test_consistent ;
+    "function" >:: test_function
   ])

@@ -37,7 +37,7 @@ val compute_unviable_trace_and_core :
   Analysis.param ->
   TransSys.t ->
   unrealizable_result ->
-  ((StateVar.t * Model.value list) list * ModelElement.loc_core)
+  (Model.trace * ModelElement.loc_core)
 
 val pp_print_realizability_result_pt :
   'a analyze_func ->

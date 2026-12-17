@@ -818,7 +818,7 @@ let check_and_block declare_fun trans_sys path =
          (List.sort 
             (fun (sv1, _) (sv2, _) ->
                StateVar.compare_state_vars sv1 sv2)
-            (Model.path_to_list path)))
+            (Model.trace_of_path path).Model.trace_vars))
   in
 
   (* Initialize list of blocking terms *)

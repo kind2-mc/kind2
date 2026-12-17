@@ -644,6 +644,9 @@ let refine fwd solver sys prop_name sys_features predicates cubes =
            only reported *)
         SMTSolver.get_var_values
           ~array_limit:(`Omit SMTSolver.max_array_elements)
+          ~applications:
+            (TransSys.applications_of_bounds sys
+               Numeral.zero (Numeral.of_int (len - 2)))
           intrpo
           (TransSys.get_state_var_bounds sys)
           (TransSys.vars_of_bounds sys Numeral.zero (Numeral.of_int (len - 2)))
@@ -1253,7 +1256,7 @@ let main_ic3ia fwd sys_features prop in_sys param sys =
    | Counterexample cex_path -> (
 
     KEvent.prop_status 
-      (Property.PropFalse (Model.path_to_list cex_path))
+      (Property.PropFalse (Model.trace_of_path cex_path))
       in_sys
       param 
       sys 
