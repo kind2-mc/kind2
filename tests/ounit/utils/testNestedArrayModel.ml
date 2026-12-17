@@ -79,7 +79,7 @@ let test_index_too_large _ =
   let sv = StateVar.mk_state_var "wide" ["nested"] ty in
   let v = Var.mk_state_var_instance sv Numeral.zero in
   let model = Model.create 1 in
-  Var.VarHashtbl.add model v
+  Var.VarHashtbl.add model.Model.vars v
     (Model.Map (Model.MIL.singleton [1] (ubv 8 7))) ;
   let select i =
     Simplify.simplify_term_model [] model
