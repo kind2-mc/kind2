@@ -5,6 +5,10 @@ an operand is zero, and on their divisions and remainders if the divisor is
 zero. IC3QE dropped the formula it could not evaluate from the generalization,
 found counterexamples that do not exist, and stopped without an answer; or it
 stopped on the exception itself.
+
+A formula IC3QE cannot evaluate is kept as it is, with its Boolean operators.
+The elimination of quantifiers of integers, which takes literals only, stopped
+the engine on these. It must leave them to the solver instead.
 """
 
 import pytest
@@ -40,6 +44,23 @@ def division(op, value, bad):
         f"(and (= c #b11) ({bad} r {value}))")
 
 
+# The evaluation takes a division by zero as zero, but the solver any value, so
+# the model of a step from y = 0 may satisfy no disjunct when it is evaluated
+def undecided(step, bad):
+    return system(
+        "QF_NIA", "(x Int) (y Int) (z Int) (p Bool) (q Bool)",
+        "(and (= x 5) (= y 1) (= z 0) (not p) (not q))",
+        f"(and (= x' x) (= y' y) (= p' p) (= q' q) {step})",
+        f"(= z {bad})")
+
+
+undecided_steps = {
+    "or": "(or (= z' (div x y)) (and (or p q) (> z' 5)))",
+    "implies": "(=> (not (= z' (div x y))) (and (or p q) (> z' 5)))",
+    "not-and": "(not (and (not (= z' (div x y)))"
+               " (or (and (not p) (not q)) (not (> z' 5)))))",
+}
+
 models = {
     "bvsrem-reachable": (remainder.replace("{init}", "#x0"), "sat"),
     "bvsrem-unreachable": (remainder.replace("{init}", "#x5"), "unsat"),
@@ -48,6 +69,10 @@ models = {
     "bvsdiv-by-zero-unreachable": (division("bvsdiv", "#xf", "distinct"), "unsat"),
     "bvurem-by-zero-unreachable": (division("bvurem", "#x5", "distinct"), "unsat"),
     "bvsrem-by-zero-unreachable": (division("bvsrem", "#x5", "distinct"), "unsat"),
+} | {
+    f"undecided-{name}-{answer}": (undecided(step, bad), answer)
+    for name, step in undecided_steps.items()
+    for bad, answer in ((5, "sat"), (3, "unsat"))
 }
 
 
