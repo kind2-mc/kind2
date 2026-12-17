@@ -70,6 +70,14 @@ let tests = "extraction" >::: [
     in
     check (Term.mk_and [p; atom (Term.mk_or [q; arrays_equal])])
       [p; Term.mk_not q] [atom (Term.mk_or [Term.t_false; arrays_equal])]);
+  (* The evaluation takes the division of 1 by x = 0 as zero, so it makes the
+     formula false, but the solver may satisfy it with another value *)
+  "formula false in the evaluation" >:: (
+    let one = Term.mk_num_of_int 1 in
+    let division = Term.mk_eq [one; Term.mk_intdiv [one; x]] in
+    check (Term.mk_and [p; Term.mk_or [q; division]])
+      [p; Term.mk_not q]
+      [Term.mk_and [Term.t_true; Term.mk_or [Term.t_false; division]]]);
 ]
 
 let () = run_test_tt_main tests

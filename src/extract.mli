@@ -29,8 +29,9 @@
     satisfied.
 
     The conjunction returned implies the formula [f]: a subformula the model
-    does not give a value to is kept as it is. The first list has the literals
-    of Boolean variables, the second one the other terms. *)
+    does not give a value to is kept as it is, and so is all of [f] if it is
+    false in the evaluation. The first list has the literals of Boolean
+    variables, the second one the other terms. *)
 val extract : (UfSymbol.t * (Var.t list * Term.t)) list -> Model.t -> Term.t -> Term.t list * Term.t list
 
 (* 

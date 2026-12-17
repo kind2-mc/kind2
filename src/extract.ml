@@ -937,13 +937,20 @@ let extract uf_defs env term =
 
   in
 
-  let literals_bool, literals_int = 
-    extract_term 
-      (Term.TermSet.empty, Term.TermSet.empty)
-      [(term, true)] 
-  in
+  let empty = (Term.TermSet.empty, Term.TermSet.empty) in
 
-  (literals_bool, literals_int)
+  match eval_term term with
+
+    (* The solver satisfies the term with a value the evaluation does not give
+       to a subterm: it takes a division by zero as zero, but the solver any
+       value. The literals true in the evaluation could contradict a subterm
+       that is kept as it is, so keep all of the term. *)
+    | Eval.ValBool false ->
+      let literals_bool, literals_int = keep_term empty true term in
+      (Term.TermSet.elements literals_bool, Term.TermSet.elements literals_int)
+
+    | _
+    | exception Invalid_argument _ -> extract_term empty [(term, true)]
 
 (* 
    Local Variables:

@@ -59,6 +59,12 @@ undecided_steps = {
     "implies": "(=> (not (= z' (div x y))) (and (or p q) (> z' 5)))",
     "not-and": "(not (and (not (= z' (div x y)))"
                " (or (and (not p) (not q)) (not (> z' 5)))))",
+    # The literals chosen in these contradicted the formulas kept, and IC3QE
+    # did not terminate
+    "xor": "(xor (= z' (div x y)) (and (or p q) (> z' 5)))",
+    "distinct": "(distinct (= z' (div x y)) (and (or p q) (> z' 5)))",
+    "equivalence": "(= (= z' (div x y)) (not (and (or p q) (> z' 5))))",
+    "ite": "(ite (= z' (div x y)) (= x' x) (and (or p q) (> z' 5)))",
 }
 
 models = {
