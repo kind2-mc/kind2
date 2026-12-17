@@ -20,12 +20,47 @@ open Lib
 
 exception UnsupportedFeature of string
 
-(* The model of variables, which IC3 generalizes into cubes: a model with
-   arrays too large to read is not supported, and IC3 stops *)
-let get_var_values solver bounds vars =
+(* The divisions of the system that may be by zero, whose values the models
+   need. Empty if the engine does not read them. *)
+let division_terms =
+  let key = Domain.DLS.new_key (fun () -> ref []) in
+  fun () -> Domain.DLS.get key
+
+(* The model of variables, which IC3 generalizes into cubes, with the values
+   of the divisions by zero: a model with arrays too large to read is not
+   supported, and IC3 stops.
+
+   [evaluated] are the terms of the frames, the cubes and the clauses to
+   evaluate in the model, at the offsets they are evaluated at. The
+   generalization substitutes the definitions of the primed variables, so
+   that they have divisions the system does not have, such as [(div 0 y)]. *)
+let get_var_values ?evaluated solver bounds vars =
+  (* The divisions over the variables read: the others may not be declared *)
+  let divisions =
+    match !(division_terms ()) with
+    (* The terms have no divisions by zero if the system has none *)
+    | [] -> []
+    | terms ->
+      let terms =
+        match evaluated with
+        | None -> terms
+        | Some (trans_sys, evaluated) ->
+          TransSys.divisions_of_terms trans_sys evaluated
+          |> List.rev_append terms
+          |> Term.TermSet.of_list
+          |> Term.TermSet.elements
+      in
+      let vars = Var.VarSet.of_list vars in
+      List.filter (fun t ->
+        Var.VarSet.for_all
+          (fun v -> Var.is_const_state_var v || Var.VarSet.mem v vars)
+          (Term.vars_of_term t)
+      ) terms
+  in
   try
     SMTSolver.get_var_values
-      ~array_limit:(`Raise SMTSolver.max_array_elements) solver bounds vars
+      ~array_limit:(`Raise SMTSolver.max_array_elements) ~divisions
+      solver bounds vars
   with SMTSolver.Too_many_array_elements ->
     raise (UnsupportedFeature (Format.sprintf
       "IC3 stops: a model of the system has arrays of more than %d \
@@ -881,10 +916,10 @@ let extrapolate trans_sys state f g =
         | [] -> state
         | _ ->
           let values = application_values () in
-          let state = Var.VarHashtbl.copy state in
+          let state = Model.copy state in
           List.iter (fun (v, _, app) ->
             match Term.TermHashtbl.find_opt values app with
-            | Some value -> Var.VarHashtbl.replace state v (Model.Term value)
+            | Some value -> Var.VarHashtbl.replace state.Model.vars v (Model.Term value)
             | None ->
               (* [application_terms] has every application of a
                  generalization *)
@@ -1180,6 +1215,11 @@ let rec block solver input_sys aparam trans_sys prop_set term_tbl predicates =
                    are read with it. *)
                 (read_application_values solver ;
                  get_var_values
+                   ~evaluated:
+                     (trans_sys,
+                      (let prop = C.term_of_prop_set prop_set in
+                       prop :: Term.bump_state Numeral.one prop
+                       :: List.map C.term_of_clause (F.values r_k)))
                    solver
                    (TransSys.get_state_var_bounds trans_sys)
                    (TransSys.vars_of_bounds trans_sys Numeral.zero Numeral.one)))
@@ -1433,6 +1473,11 @@ let rec block solver input_sys aparam trans_sys prop_set term_tbl predicates =
                   | _ ->
                     read_application_values solver ;
                     get_var_values
+                      ~evaluated:
+                        (trans_sys,
+                         (let clause = C.term_of_clause block_clause in
+                          clause :: Term.bump_state Numeral.one clause
+                          :: List.map C.term_of_clause clauses_r_pred_i))
                       solver
                       (TransSys.get_state_var_bounds trans_sys)
                       (TransSys.vars_of_bounds trans_sys Numeral.zero Numeral.one))
@@ -1899,6 +1944,7 @@ let rec partition_inductive
       (* Get model for failed entailment check *)
       (fun solver ->
         get_var_values
+          ~evaluated:(trans_sys, [Term.bump_state Numeral.one clauses])
           solver
           (TransSys.get_state_var_bounds trans_sys)
           (TransSys.vars_of_bounds trans_sys Numeral.zero Numeral.one))
@@ -2010,6 +2056,10 @@ let partition_fwd_prop
         (* Get model for failed entailment check *)
         (fun solver ->
           get_var_values
+            ~evaluated:
+              (trans_sys,
+               List.map (fun c ->
+                 Term.bump_state Numeral.one (C.term_of_clause c)) maybe_prop)
             solver
             (TransSys.get_state_var_bounds trans_sys)
             (TransSys.vars_of_bounds trans_sys Numeral.zero Numeral.one))
@@ -2726,7 +2776,7 @@ let add_to_path model path state_vars i =
 
          let t = 
 
-           match Var.VarHashtbl.find model v with 
+           match Var.VarHashtbl.find model.Model.vars v with 
 
              | Model.Term t -> t
                
@@ -3650,6 +3700,7 @@ let main input_sys aparam trans_sys =
        generalization (see [extrapolate]) *)
     set_abstracted_ufs trans_sys ;
     set_application_terms trans_sys ;
+    division_terms () := TransSys.division_terms trans_sys ;
     if TransSys.subsystem_includes_function_symbol trans_sys then
       KEvent.log L_info
         "IC3QE: system includes function symbols, abstracted in the \

@@ -731,6 +731,23 @@ val get_prop_status_and_kind_and_expr_all_nocands : t ->  (string * Property.pro
 (** Instantiate all properties to the bound *)
 val props_list_of_bound : t -> Numeral.t -> (string * Term.t) list 
 
+(** The divisions and the remainders of the system whose divisor may be zero,
+    over the variables at offsets zero and one, as terms with two arguments.
+
+    SMT-LIB does not specify the value of a division by zero, so that a model
+    of the system needs them for the evaluation to agree with the solver
+    (see {!Model.t}). They are those of the global constraints, the initial
+    state, the transition relation and the properties, with the definitions
+    of the predicates and the functions inlined. Those of a term or a
+    definition with a quantifier, and of the recursive functions, may be
+    missing. *)
+val division_terms : t -> Term.t list
+
+(** The divisions and the remainders of the given terms whose divisor may be
+    zero, as terms with two arguments, as in {!division_terms}. The variables
+    have the offsets they have in the terms. *)
+val divisions_of_terms : t -> Term.t list -> Term.t list
+
 (** Instantiate all properties to the bound, but only properties where
     the BMC engine CANNOT skip steps. This only includes invariant properties
     and reachability queries without lower bounds. *)

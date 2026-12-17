@@ -37,8 +37,17 @@ type value =
   | Lambda of Term.lambda
   | Map of Term.t MIL.t
 
-(** A model is a list of variables and assignemnts *)
-type t = value Var.VarHashtbl.t
+(** A model has the assignments to the variables, and the values of some
+    applications.
+
+    An application has an entry if SMT-LIB leaves its value to the solver, as
+    it does for a division by zero: its value is not determined by those of
+    the variables. An entry is the application of a symbol to constants, as
+    [(div 5 0)], with a constant. *)
+type t = {
+  vars : value Var.VarHashtbl.t ;
+  apps : Term.t Term.TermHashtbl.t
+}
 
 (** A path is a map of state variables to assignments *)
 type path = value list StateVar.StateVarHashtbl.t
@@ -66,6 +75,15 @@ val pp_print_path : Format.formatter -> path -> unit
 
 (** Create a model of the given size *)
 val create : int -> t
+
+(** A copy of the model, which is changed without changing the original *)
+val copy : t -> t
+
+(** The value of an application to constants, if the model has one *)
+val find_application : t -> Term.t -> Term.t option
+
+(** Set the value of an application to constants *)
+val set_application : t -> Term.t -> Term.t -> unit
 
 (** Create a path of the given size *)
 val create_path : int -> path
@@ -122,7 +140,7 @@ val set_var_offset : Numeral.t -> t -> t
 
 (** Combine assignments of two models into one. If a variable has an
     assignment in both models, it gets the assignment in the second
-    model. *)
+    model. The same goes for the applications. *)
 val merge : t -> t -> t 
 
 (** Combine assignments of two models into one as in {!merge}, but

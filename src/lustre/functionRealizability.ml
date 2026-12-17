@@ -186,7 +186,7 @@ let term_of_value = function
 
 (* Evaluate a closed term to a constant *)
 let eval t =
-  Eval.eval_term [] (Var.VarHashtbl.create 0) t |> Eval.term_of_value
+  Eval.eval_term [] (Model.create 0) t |> Eval.term_of_value
 
 (* A trace with its length, which a function without inputs needs *)
 type sized_trace = int * trace

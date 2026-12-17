@@ -1970,6 +1970,78 @@ let named_terms_list_of_bound l i =
 let props_list_of_bound t i = 
   named_terms_list_of_bound t.properties i
 
+(* The divisions in the terms that may be by zero, as terms with two
+   arguments, with the definitions of the system inlined *)
+let divisions_of_terms trans_sys terms =
+  let uf_defs = uf_defs trans_sys in
+  let found = Term.TermHashtbl.create 17 in
+  let memo = Term.TermHashtbl.create 17 in
+  (* Literals and their negations only: [Term.is_decimal] also accepts a
+     division of constants, which may be by zero itself *)
+  let rec is_nonzero_constant t =
+    match Term.destruct t with
+    | Term.T.Const s when Symbol.is_numeral s ->
+      not Numeral.(equal (Symbol.numeral_of_symbol s) zero)
+    | Term.T.Const s when Symbol.is_decimal s ->
+      not Decimal.(equal (Symbol.decimal_of_symbol s) zero)
+    | Term.T.App (s, [a]) when s == Symbol.s_minus -> is_nonzero_constant a
+    | _ -> false
+  in
+  let add t d =
+    if not (is_nonzero_constant d) then Term.TermHashtbl.replace found t ()
+  in
+  let rec inline term =
+    match Term.TermHashtbl.find_opt memo term with
+    | Some t -> t
+    | None ->
+      let t =
+        Term.eval_t ~fail_on_quantifiers:true (fun flat args ->
+          match flat with
+          | Term.T.Var v -> Term.mk_var v
+          | Term.T.Const s -> Term.mk_const s
+          | Term.T.App (s, _) -> (
+            match Symbol.node_of_symbol s, args with
+            | `UF uf, _ when List.mem_assq uf uf_defs ->
+              let vars, def = List.assq uf uf_defs in
+              inline (Term.apply_subst (List.combine vars args) def)
+            | (`INTDIV | `DIV | `MOD), n :: ds ->
+              (* Divisions are left-associative *)
+              List.fold_left
+                (fun n d -> let t = Term.mk_app s [n; d] in add t d ; t)
+                n ds
+            | _ -> Term.mk_app s args))
+          term
+      in
+      Term.TermHashtbl.add memo term t ;
+      t
+  in
+  let collect t =
+    (* Quantifiers are not supported by [Term.eval_t] *)
+    try ignore (inline t) with Invalid_argument _ -> ()
+  in
+  List.iter collect terms ;
+  Term.TermHashtbl.fold (fun t () acc -> t :: acc) found []
+
+(* The divisions of the system that may be by zero, over the variables at
+   offsets zero and one *)
+let division_terms trans_sys =
+  let divisions =
+    divisions_of_terms trans_sys
+      (global_constraints trans_sys
+       @ init_of_bound None trans_sys Numeral.zero
+       :: trans_of_bound None trans_sys Numeral.one
+       :: List.map snd (props_list_of_bound trans_sys Numeral.zero))
+  in
+  (* A formula on one state is evaluated in the other one, too *)
+  let bumped =
+    List.filter_map (fun t ->
+      match Term.var_offsets_of_term t with
+      | Some l, Some u when Numeral.equal l u ->
+        Some (Term.bump_state Numeral.(one - l - l) t)
+      | _ -> None) divisions
+  in
+  Term.TermSet.elements (Term.TermSet.of_list (divisions @ bumped))
+
 let props_list_of_bound_no_skip t i = 
   let props = 
     (List.filter (fun prop -> match prop.Property.prop_kind with 

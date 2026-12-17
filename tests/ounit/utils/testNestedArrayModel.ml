@@ -60,7 +60,7 @@ let check outer inner _ =
         assert_bool "sat" (SMTSolver.check_sat solver) ;
         SMTSolver.get_var_values solver bounds [v])
   in
-  match Var.VarHashtbl.find model v with
+  match Var.VarHashtbl.find model.Model.vars v with
   | Model.Map m ->
     assert_equal ~printer:string_of_int
       ((1 lsl outer) * (1 lsl inner)) (Model.MIL.cardinal m) ;
@@ -79,7 +79,7 @@ let test_index_too_large _ =
   let sv = StateVar.mk_state_var "wide" ["nested"] ty in
   let v = Var.mk_state_var_instance sv Numeral.zero in
   let model = Model.create 1 in
-  Var.VarHashtbl.add model v
+  Var.VarHashtbl.add model.Model.vars v
     (Model.Map (Model.MIL.singleton [1] (ubv 8 7))) ;
   let select i =
     Simplify.simplify_term_model [] model

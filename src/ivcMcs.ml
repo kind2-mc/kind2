@@ -1602,7 +1602,7 @@ let get_unexplored map actsvs =
     actsvs
     |> List.filter (fun sv ->
       Var.mk_const_state_var sv
-      |> Var.VarHashtbl.find model
+      |> Var.VarHashtbl.find model.Model.vars
       |> is_model_value_true
     )
     |> (fun x -> Some x)
