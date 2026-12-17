@@ -1936,7 +1936,16 @@ let rec partition_inductive
       Stat.incr Stat.ic3_stale_activation_literals;
 
       (* No clauses are inductive? *)
-      if maybe_inductive = [] then (not_inductive', []) else
+      if maybe_inductive = [] then (not_inductive', [])
+
+      (* All clauses are true in the evaluation, although one of them is
+         false in the solver: the evaluation takes a division by zero as
+         zero, but the solver any value. The same check would be repeated
+         forever, so take none of the clauses as inductive. *)
+      else if not_inductive_new = [] then
+        (not_inductive' @ maybe_inductive, [])
+
+      else
         
         (* Continue checking if remaining clauses are inductive *)
         partition_inductive 
@@ -2039,7 +2048,14 @@ let partition_fwd_prop
         Stat.incr Stat.ic3_stale_activation_literals;
         
         (* No clauses can be propagated? *)
-        if maybe_prop' = [] then (keep', []) else
+        if maybe_prop' = [] then (keep', [])
+
+        (* All clauses are true in the evaluation, although one of them is
+           false in the solver, see [partition_inductive]: propagate none of
+           them *)
+        else if keep_new = [] then (keep' @ maybe_prop, [])
+
+        else
           
           (* Continue checking if remaining clauses are inductive *)
           partition_fwd_prop' 
