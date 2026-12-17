@@ -58,6 +58,14 @@ let tests = "extraction" >::: [
   "decided disjunction" >:: (
     check (Term.mk_or [q; Term.mk_and [p; Term.mk_eq [x; Term.mk_num_of_int 0]]])
       [p] [Term.mk_eq [x; Term.mk_num_of_int 0]]);
+  (* A premise and the conclusion may be the same term: the one chosen is the
+     premise if the term is false, and the conclusion if it is true *)
+  "implication of the same term, false" >:: (
+    check (Term.mk_implies [q; q]) [Term.mk_not q] []);
+  "implication of the same term, true" >:: (
+    check (Term.mk_implies [p; p]) [p] []);
+  "implication with two premises, one the same term" >:: (
+    check (Term.mk_implies [p; q; q]) [Term.mk_not q] []);
   "undecided disjunction" >:: (
     check (Term.mk_or [q; arrays_equal])
       [Term.mk_not q] [Term.mk_or [Term.t_false; arrays_equal]]);

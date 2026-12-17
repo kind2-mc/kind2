@@ -361,11 +361,13 @@ let extract uf_defs env term =
                     p
                 in
 
+                (* Check if the conclusion is true *)
+                let concl_true = Eval.bool_of_value (eval_term c) in
+
                 (* Candidiate terms from premise and conclusion *)
                 let cand_terms = 
 
-                  (* Check if the conclusion is true *)
-                  if Eval.bool_of_value (eval_term c) then 
+                  if concl_true then 
 
                     (* Conclusion is a candidate term *)
                     c :: cand_terms_prem 
@@ -402,9 +404,11 @@ let extract uf_defs env term =
                 in
 
                 (* Extract with positive polarity if chosen term is
-                     conclusion, otherwise with negative polarity *)
+                     conclusion, otherwise with negative polarity. A false
+                     conclusion is not a candidate: a chosen term equal to
+                     it is a premise that is the same term. *)
                 (accum,
-                 [(term', Term.equal term' c)])
+                 [(term', concl_true && Term.equal term' c)])
 
           )
 
