@@ -12,16 +12,16 @@ import pytest
 from conftest import common_args, kind2_bin, run_kind2
 
 
+# The condition is always true, and n is at most 3
 def model(bad):
     return f"""
-node main (z: int) returns (ok: bool);
+node main () returns (z: int);
 var p: bool; n: int;
 let
   p = false -> pre p;
   n = 0 -> if pre n < 3 then pre n + 1 else pre n;
-  assert z = 0 -> (pre p => pre p) and z <= pre n;
-  ok = z <> {bad};
-  check "prop" ok;
+  z = 0 -> if pre p => pre p then pre n else 0;
+  check "prop" z <> {bad};
 tel
 """
 
