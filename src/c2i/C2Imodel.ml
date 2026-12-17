@@ -34,8 +34,8 @@ module VHT = Var.VarHashtbl
 let offset_of = Var.offset_of_state_var_instance
 let set_offset = Var.set_offset_of_state_var_instance
 let is_const = Var.is_const_state_var
-let mk_vht = VHT.create
-let vht_add = VHT.add
+let mk_vht = Model.create
+let vht_add model = VHT.add model.Model.vars
 
 
 (** Iterates over a [model] for variables at 0 and possibly at 1. Returns two
@@ -49,7 +49,7 @@ let model_split n model =
   (* Creating result hash tables. *)
   let m0, m1 = mk_vht n, mk_vht n in
   (* Filling them with bindings. *)
-  model |> VHT.iter (fun var va1 ->
+  model.Model.vars |> VHT.iter (fun var va1 ->
     if is_const var then ( vht_add m0 var va1 ; vht_add m1 var va1 )
     else match offset_of var |> Numeral.to_int with
     | -1 -> ()
@@ -66,8 +66,8 @@ exception Not_equal
 (** Checks if two models are equal. *)
 let model_equal lhs rhs =
   try
-    lhs |> VHT.iter (fun var va1 ->
-      try if (VHT.find rhs var) == va1 then () else raise Not_equal
+    lhs.Model.vars |> VHT.iter (fun var va1 ->
+      try if (VHT.find rhs.Model.vars var) == va1 then () else raise Not_equal
       (* [rhs] does not feature rhs. *)
       with Not_found -> raise Not_equal
     ) ;

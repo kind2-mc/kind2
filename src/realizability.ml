@@ -523,7 +523,7 @@ let build_countertrace cex m =
   | _ -> (
     cex |> List.map (fun (sv, values) ->
       let v = Var.mk_state_var_instance sv Numeral.one in
-      match Var.VarHashtbl.find_opt m v with
+      match Var.VarHashtbl.find_opt m.Model.vars v with
       | Some vl -> (
         (* let t = Var.type_of_var v in
         Format.printf "VAR: %a = %a@."

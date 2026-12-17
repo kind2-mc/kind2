@@ -1970,6 +1970,66 @@ let named_terms_list_of_bound l i =
 let props_list_of_bound t i = 
   named_terms_list_of_bound t.properties i
 
+(* The divisions of the system that may be by zero, over the variables at
+   offsets zero and one *)
+let division_terms trans_sys =
+  let uf_defs = uf_defs trans_sys in
+  let found = Term.TermHashtbl.create 17 in
+  let memo = Term.TermHashtbl.create 17 in
+  let is_nonzero_constant t =
+    if Term.is_numeral t then
+      not Numeral.(equal (Term.numeral_of_term t) zero)
+    else
+      Term.is_decimal t
+      && not Decimal.(equal (Term.decimal_of_term t) zero)
+  in
+  let add t d =
+    if not (is_nonzero_constant d) then Term.TermHashtbl.replace found t ()
+  in
+  let rec inline term =
+    match Term.TermHashtbl.find_opt memo term with
+    | Some t -> t
+    | None ->
+      let t =
+        Term.eval_t ~fail_on_quantifiers:true (fun flat args ->
+          match flat with
+          | Term.T.Var v -> Term.mk_var v
+          | Term.T.Const s -> Term.mk_const s
+          | Term.T.App (s, _) -> (
+            match Symbol.node_of_symbol s, args with
+            | `UF uf, _ when List.mem_assq uf uf_defs ->
+              let vars, def = List.assq uf uf_defs in
+              inline (Term.apply_subst (List.combine vars args) def)
+            | (`INTDIV | `DIV | `MOD), n :: ds ->
+              (* Divisions are left-associative *)
+              List.fold_left
+                (fun n d -> let t = Term.mk_app s [n; d] in add t d ; t)
+                n ds
+            | _ -> Term.mk_app s args))
+          term
+      in
+      Term.TermHashtbl.add memo term t ;
+      t
+  in
+  let collect t =
+    (* Quantifiers are not supported by [Term.eval_t] *)
+    try ignore (inline t) with Invalid_argument _ -> ()
+  in
+  List.iter collect
+    (global_constraints trans_sys
+     @ init_of_bound None trans_sys Numeral.zero
+     :: trans_of_bound None trans_sys Numeral.one
+     :: List.map snd (props_list_of_bound trans_sys Numeral.zero)) ;
+  (* A formula on one state is evaluated in the other one, too *)
+  Term.TermHashtbl.fold (fun t () acc -> t :: acc) found []
+  |> List.iter (fun t ->
+    match Term.var_offsets_of_term t with
+    | Some l, Some u when Numeral.equal l u ->
+      Term.TermHashtbl.replace found
+        (Term.bump_state Numeral.(one - l - l) t) ()
+    | _ -> ()) ;
+  Term.TermHashtbl.fold (fun t () acc -> t :: acc) found []
+
 let props_list_of_bound_no_skip t i = 
   let props = 
     (List.filter (fun prop -> match prop.Property.prop_kind with 

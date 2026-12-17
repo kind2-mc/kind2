@@ -194,7 +194,7 @@ let add_init_values
     in
     (* Add value to [first_model] so that it is available when
         evaluating the definition of the next variable *)
-    Var.VarHashtbl.add first_model var (Model.Term v) ;
+    Var.VarHashtbl.add first_model.Model.vars var (Model.Term v) ;
     match SVT.find_opt model' sv with
     | None -> SVT.add model' sv [Model.Term v]
     | Some l -> SVT.replace model' sv ((Model.Term v) :: l)
@@ -230,7 +230,7 @@ let add_step_values
     in
     (* Add value to [m] so that it is available when
        evaluating the definition of the next variable *)
-    Var.VarHashtbl.add curr_model var (Model.Term v) ;
+    Var.VarHashtbl.add curr_model.Model.vars var (Model.Term v) ;
     match SVT.find_opt model' sv with
     | None -> SVT.add model' sv [Model.Term v]
     | Some l -> SVT.replace model' sv ((Model.Term v) :: l)

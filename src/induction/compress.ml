@@ -159,7 +159,7 @@ let offset_of_vars m =
 
            (* Continue *)
            Some o)
-      m
+      m.Model.vars
       None
 
   (* Fail on empty model *)
@@ -552,7 +552,7 @@ let same_successors declare_fun uf_defs trans accum sj si =
 
                 (* Return pair of state variable and symbol *)
                 (sv, u) :: accum)
-             si
+             si.Model.vars
              []
          in
 
@@ -742,7 +742,7 @@ let same_predecessors declare_fun uf_defs trans accum sj si =
 
                 (* Return pair of state variable and symbol *)
                 (sv, u) :: accum)
-             si
+             si.Model.vars
              []
          in
 

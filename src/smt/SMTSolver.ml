@@ -666,7 +666,7 @@ let [@ocaml.warning "-27"] model_of_smt_values conv_left type_left s smt_values 
   let module S = (val s.solver_inst) in
 
   (* Create hash table with size matching the number of values *)
-  let model = Var.VarHashtbl.create (List.length smt_values) in
+  let model = Model.create (List.length smt_values) in
 
   (* Add all variable term pairs to the hash table *)
   List.iter
@@ -715,7 +715,7 @@ let [@ocaml.warning "-27"] model_of_smt_values conv_left type_left s smt_values 
       in        
 
       (* Add assignment to hash table *)
-      Var.VarHashtbl.add model v' (Model.Term e''))
+      Var.VarHashtbl.add model.Model.vars v' (Model.Term e''))
 
     (* Iterate over all pairs from get-value call *)
     smt_values;
@@ -771,7 +771,7 @@ let model_of_smt_model s smt_model vars =
 let [@ocaml.warning "-27"] partial_model_of_smt_model s smt_model =
 
   (* Create hash table with size matching the number of values *)
-  let model = Var.VarHashtbl.create (List.length smt_model) in
+  let model = Model.create (List.length smt_model) in
 
   (* Add all variable term pairs to the hash table *)
   List.iter
@@ -781,7 +781,7 @@ let [@ocaml.warning "-27"] partial_model_of_smt_model s smt_model =
 
          let var = Var.state_var_instance_of_uf_symbol uf_sym in
          
-         Var.VarHashtbl.add model var t_or_l
+         Var.VarHashtbl.add model.Model.vars var t_or_l
 
        with Not_found -> ())
     smt_model;
@@ -823,8 +823,57 @@ exception Too_many_array_elements
    for an index of [w] bits, and they are read one by one *)
 let max_array_elements = 1 lsl 16
 
+(* Get values of terms in the current context, in one query: the values
+   are those of the terms in order, whatever terms the solver repeats *)
+let get_term_values_at_once s terms =
+  let module S = (val s.solver_inst) in
+  if terms = [] then [] else
+  match prof_get_value s (List.map S.Conv.smtexpr_of_term terms) with
+  | `Values m when List.length m = List.length terms ->
+    List.map2 (fun term (_, smt_value) ->
+      let value = S.Conv.term_of_smtexpr smt_value in
+      if
+        Type.equal_types (Term.type_of_term value) Type.t_int &&
+        Type.equal_types (Term.type_of_term term) Type.t_real
+      then (term, Term.mk_to_real value)
+      else (term, value)
+    ) terms m
+  | `Values _ -> failwith "Unexpected number of values in a get-value response"
+  | r -> smt_error s r
+
+(* Set the values of the divisions by zero among [divisions], terms with two
+   arguments, in the model. The dividends and the values are read for the
+   divisions whose divisor is zero only. *)
+let set_division_values s model divisions =
+  let divisor t =
+    match Term.node_args_of_term t with [_; d] -> d | _ -> assert false
+  in
+  let dividend t = List.hd (Term.node_args_of_term t) in
+  (* The solver may give a negative number or a fraction as an application *)
+  let constants terms =
+    get_term_values_at_once s terms
+    |> List.map (fun (_, value) -> Simplify.simplify_term [] value)
+  in
+  let is_constant t = Term.is_numeral t || Term.is_decimal t in
+  let is_zero t =
+    if Term.is_numeral t then Numeral.(equal (Term.numeral_of_term t) zero)
+    else Term.is_decimal t && Decimal.(equal (Term.decimal_of_term t) zero)
+  in
+  let by_zero =
+    List.combine divisions (constants (List.map divisor divisions))
+    |> List.filter (fun (_, d) -> is_zero d)
+  in
+  let values = constants (List.map fst by_zero) in
+  List.combine by_zero (constants (List.map (fun (t, _) -> dividend t) by_zero))
+  |> List.iter2 (fun value ((t, zero), n) ->
+    if is_constant n && is_constant value then
+      Model.set_application model
+        (Term.mk_app (Term.node_symbol_of_term t) [n; zero]) value
+  ) values
+
+
 (* Get model of the current context *)
-let get_var_values ?array_limit s state_var_indexes vars =
+let get_var_values ?array_limit ?(divisions = []) s state_var_indexes vars =
   let module S = (val s.solver_inst) in
 
   (* separate array variables *)
@@ -858,6 +907,8 @@ let get_var_values ?array_limit s state_var_indexes vars =
 
       | r -> smt_error s r
   in
+
+  set_division_values s model divisions ;
 
   (* The number of array elements read so far, for [`Raise] *)
   let read = ref 0 in
@@ -895,7 +946,7 @@ let get_var_values ?array_limit s state_var_indexes vars =
      solver and return a map that represent this as the model *)
   List.iter (fun v ->
     match exact_value v with
-    | Some t -> Var.VarHashtbl.add model v (Model.Term t)
+    | Some t -> Var.VarHashtbl.add model.Model.vars v (Model.Term t)
     | None ->
       let ty = Var.type_of_var v in 
       assert (Type.is_array ty);
@@ -977,9 +1028,9 @@ let get_var_values ?array_limit s state_var_indexes vars =
               let args = List.map Model.index_of_term args_t in
               Model.MIL.add args (S.Conv.term_of_smtexpr e) acc
             ) Model.MIL.empty values in
-        Var.VarHashtbl.add model v (Model.Map m)
+        Var.VarHashtbl.add model.Model.vars v (Model.Map m)
       with Exit -> (* No values for unbounded arrays, or omitted ones *)
-        Var.VarHashtbl.add model v (Model.Map Model.MIL.empty)
+        Var.VarHashtbl.add model.Model.vars v (Model.Map Model.MIL.empty)
     ) array_vars;
       
   model
@@ -1206,24 +1257,6 @@ let get_term_value s term =
        (* Keep assignment *)
        (term, value)
   )
-  | r -> smt_error s r
-
-(* Get values of terms in the current context, in one query: the values
-   are those of the terms in order, whatever terms the solver repeats *)
-let get_term_values_at_once s terms =
-  let module S = (val s.solver_inst) in
-  if terms = [] then [] else
-  match prof_get_value s (List.map S.Conv.smtexpr_of_term terms) with
-  | `Values m when List.length m = List.length terms ->
-    List.map2 (fun term (_, smt_value) ->
-      let value = S.Conv.term_of_smtexpr smt_value in
-      if
-        Type.equal_types (Term.type_of_term value) Type.t_int &&
-        Type.equal_types (Term.type_of_term term) Type.t_real
-      then (term, Term.mk_to_real value)
-      else (term, value)
-    ) terms m
-  | `Values _ -> failwith "Unexpected number of values in a get-value response"
   | r -> smt_error s r
 
 (* Get values of terms in the current context *)

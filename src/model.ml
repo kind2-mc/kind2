@@ -62,8 +62,11 @@ let equal_value v1 v2 = match v1, v2 with
   | _ -> false
 
 
-(* A model is a map variables to assignments *)
-type t = value VT.t
+(* Assignments to variables, and the values of applications to constants *)
+type t = {
+  vars : value VT.t ;
+  apps : Term.t Term.TermHashtbl.t
+}
 
 (* A path is a map of state variables to assignments *)
 type path = value list SVT.t
@@ -449,14 +452,20 @@ let pp_print_value_json ?as_type ppf = function
 
 (* Pretty-print a model *)
 let pp_print_model ppf model = 
-  Var.VarHashtbl.iter
+  VT.iter
     (fun v value ->
       Format.fprintf ppf
         "@[<hv 2>%a =@ %a@]@."
         Var.pp_print_var v
         (pp_print_value ~as_type:(Var.type_of_var v)) value
     )
-    model
+    model.vars ;
+  Term.TermHashtbl.iter
+    (fun app value ->
+      Format.fprintf ppf
+        "@[<hv 2>%a =@ %a@]@." Term.pp_print_term app Term.pp_print_term value
+    )
+    model.apps
 
 (* Pretty-print a path *)
 let pp_print_path ppf path = 
@@ -471,7 +480,19 @@ let pp_print_path ppf path =
     path
 
 (* Create a model of the given size *)
-let create sz = VT.create sz
+let create sz =
+  { vars = VT.create sz ; apps = Term.TermHashtbl.create 0 }
+
+(* The value of an application to constants, if the model has one *)
+let find_application model app = Term.TermHashtbl.find_opt model.apps app
+
+(* Set the value of an application to constants *)
+let set_application model app value =
+  Term.TermHashtbl.replace model.apps app value
+
+(* A copy of the model, to change it without changing the original *)
+let copy model =
+  { vars = VT.copy model.vars ; apps = Term.TermHashtbl.copy model.apps }
 
 (* Create a path of the given size *)
 let create_path sz = SVT.create sz
@@ -490,11 +511,11 @@ let import_value = function
 let of_list l = 
 
   (* Create hash table of initial size *)
-  let model = VT.create 7 in
+  let model = create 7 in
 
   (* Add associations from list to hash table *)
   List.iter 
-    (fun (v, t) -> VT.add model v t)
+    (fun (v, t) -> VT.add model.vars v t)
     l;
 
   (* Return hash table *)
@@ -506,7 +527,7 @@ let to_list m =
 
   VT.fold
     (fun v t_or_l a -> (v, t_or_l) :: a)
-    m
+    m.vars
     []
 
 
@@ -552,7 +573,7 @@ let path_to_list p =
 let find_value_vi vi model =
   let rec find prev vi =
     try
-      let va = VT.find model vi in
+      let va = VT.find model.vars vi in
       match va with
       | Term t when Term.is_free_var t ->
         find (Some va) (Term.free_var_of_term t)
@@ -667,7 +688,7 @@ let model_at_k_of_path path k =
   let k_int = Numeral.to_int k in
 
   (* Create hash table of same size *)
-  let model = VT.create (SVT.length path) in 
+  let model = create (SVT.length path) in 
 
   (* Iterate over path and add to model *)
   SVT.iter
@@ -688,7 +709,7 @@ let model_at_k_of_path path k =
        in
 
        (* Add assignment to variable to model *)
-       VT.add model var t_or_l)
+       VT.add model.vars var t_or_l)
 
     path;
 
@@ -711,7 +732,7 @@ let models_of_path path =
 
            (* Create a model for each step in the path *)
            List.map
-             (fun _ -> VT.create (SVT.length path))
+             (fun _ -> create (SVT.length path))
              sv_path 
 
          else
@@ -738,7 +759,7 @@ let models_of_path path =
            (fun i t_or_l m -> 
 
               (* Add assignment to variable to model *)
-              VT.add m (Var.mk_state_var_instance sv path_offset) t_or_l;
+              VT.add m.vars (Var.mk_state_var_instance sv path_offset) t_or_l;
 
               (* Increment counter for zero: ACTUALLY UNUSED *)
               Numeral.(succ i))
@@ -788,20 +809,20 @@ let for_all_on_path p path =
 let map f_var f_val model = 
 
   (* Create a hash table of the same size *)
-  let model' = VT.create (VT.length model) in
+  let vars = VT.create (VT.length model.vars) in
 
   (* Apply functions to each variable and assignment and add results
      to fresh table *)
   VT.iter
     (fun v t_or_l -> 
        VT.add 
-         model' 
+         vars
          (f_var v) 
          (f_val t_or_l))
-    model;
+    model.vars;
 
-  (* Return fresh model *)
-  model'
+  (* Return fresh model. The applications have no variables *)
+  { vars ; apps = Term.TermHashtbl.copy model.apps }
 
 
 (* Add [k] to offset of all variables in model *)
@@ -828,16 +849,18 @@ let set_var_offset k model =
    model. *)
 let apply_and_merge f model1 model2 = 
 
-  (* Make a deep copy of the hash table *)
-  let model' = VT.copy model1 in
+  (* Make a deep copy of the hash tables *)
+  let model' = copy model1 in
 
   (* Add all assignments from second model, replace possibly existing
      assignments in first model *)
   VT.iter
     (fun v t_or_l -> 
        let v', t_or_l' = f v t_or_l in
-       VT.replace model' v' t_or_l')
-    model2;
+       VT.replace model'.vars v' t_or_l')
+    model2.vars;
+
+  Term.TermHashtbl.iter (set_application model') model2.apps ;
 
   (* Return fresh model *)
   model'
