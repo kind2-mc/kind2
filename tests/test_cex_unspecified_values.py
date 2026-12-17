@@ -110,6 +110,34 @@ let
 tel
 """
 
+# A chain of locals each used twice by the next, which feeds a division:
+# collecting the divisions unfolded the chain into a tree of exponential size
+def chain(n):
+    lines = [f"  a{i} = if a{i-1} > {i-1} then a{i-1} + 1 else a{i-1} - x;"
+             for i in range(1, n + 1)]
+    return f"""
+node main (x, y: int) returns (z: int);
+var b: int; {" ".join(f"a{i}: int;" for i in range(n + 1))}
+let
+  a0 = x + y;
+{chr(10).join(lines)}
+  b = x div a{n};
+  z = b + 1;
+  check "prop" z <> 9;
+tel
+"""
+
+# A global constraint with a division by an element of a constant array
+constant_array_divisor = """
+const A: int^3;
+const c: subtype { x: int | x div A[0] > 3 };
+node main (v: int) returns (z: int);
+let
+  z = v;
+  check "prop" z <> c;
+tel
+"""
+
 
 def run(tmp_path, source, engine, *flags):
     path = tmp_path / "model.lus"
@@ -176,3 +204,15 @@ def test_selector_types(tmp_path):
     assert values["z"] == (
         values["q"] + 1 + 5 + (10 if number(values["r"]) > 3 else 0)
         + (100 if values["w"] < 0 else 0))
+
+
+@pytest.mark.parametrize("engine", ["BMC", "IC3QE"])
+def test_chain(tmp_path, engine):
+    values = counterexample(tmp_path, chain(30), engine)
+    assert values["z"][-1] == 9 and values["b"][-1] == 8
+
+
+@pytest.mark.parametrize("engine", ["BMC", "IC3QE"])
+def test_constant_array_divisor(tmp_path, engine):
+    values = counterexample(tmp_path, constant_array_divisor, engine)
+    assert values["z"][-1] == values["c"][-1]

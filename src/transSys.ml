@@ -2002,52 +2002,69 @@ let scalar_function_symbols trans_sys =
 (* The applications in the terms that SMT-LIB leaves the value of to the
    solver, with the definitions of the system inlined: the divisions that may
    be by zero, as terms with two arguments, and the applications of the
-   function symbols [ufs] *)
+   function symbols [ufs].
+
+   The terms inlined are only traversed as the graphs that hash-consing makes
+   them, not as trees, and the arguments of the applications share their
+   subterms with lets: a chain of definitions that use the previous one twice
+   gives a tree of exponential size. *)
 let unspecified_applications_of_terms trans_sys ufs terms =
   let uf_defs = uf_defs trans_sys in
   let found = Term.TermHashtbl.create 17 in
   let memo = Term.TermHashtbl.create 17 in
   let add t = Term.TermHashtbl.replace found t () in
-  let rec inline term =
-    match Term.TermHashtbl.find_opt memo term with
-    | Some t -> t
-    | None ->
-      let t =
-        Term.eval_t ~fail_on_quantifiers:true (fun flat args ->
-          match flat with
-          | Term.T.Var v -> Term.mk_var v
-          | Term.T.Const s ->
-            let t = Term.mk_const s in
-            if Symbol.is_uf s
-            && UfSymbol.UfSymbolSet.mem (Symbol.uf_of_symbol s) ufs then add t ;
+  (* The term with the definitions inlined, and the variables replaced by
+     their terms in [env], which are inlined already *)
+  let rec inline env term =
+    Term.eval_t ~fail_on_quantifiers:true (fun flat args ->
+      match flat with
+      | Term.T.Var v -> (
+        match Var.VarHashtbl.find_opt env v with
+        | Some t -> t
+        | None -> Term.mk_var v)
+      | Term.T.Const s ->
+        let t = Term.mk_const s in
+        if Symbol.is_uf s
+        && UfSymbol.UfSymbolSet.mem (Symbol.uf_of_symbol s) ufs then add t ;
+        t
+      | Term.T.App (s, _) -> (
+        match Symbol.node_of_symbol s, args with
+        | `UF uf, _ when List.mem_assq uf uf_defs -> (
+          let app = Term.mk_app s args in
+          match Term.TermHashtbl.find_opt memo app with
+          | Some t -> t
+          | None ->
+            let vars, def = List.assq uf uf_defs in
+            let env = Var.VarHashtbl.create (List.length vars) in
+            List.iter2 (Var.VarHashtbl.replace env) vars args ;
+            let t = inline env def in
+            Term.TermHashtbl.add memo app t ;
+            t)
+        | (`INTDIV | `DIV | `MOD), n :: ds ->
+          (* Divisions are left-associative *)
+          List.fold_left (fun n d ->
+            let t = Term.mk_app s [n; d] in
+            if may_be_zero d then add t ;
             t
-          | Term.T.App (s, _) -> (
-            match Symbol.node_of_symbol s, args with
-            | `UF uf, _ when List.mem_assq uf uf_defs ->
-              let vars, def = List.assq uf uf_defs in
-              inline (Term.apply_subst (List.combine vars args) def)
-            | (`INTDIV | `DIV | `MOD), n :: ds ->
-              (* Divisions are left-associative *)
-              List.fold_left (fun n d ->
-                let t = Term.mk_app s [n; d] in
-                if may_be_zero d then add t ;
-                t
-              ) n ds
-            | `UF uf, _ when UfSymbol.UfSymbolSet.mem uf ufs ->
-              let t = Term.mk_app s args in
-              add t ; t
-            | _ -> Term.mk_app s args))
-          term
-      in
-      Term.TermHashtbl.add memo term t ;
-      t
+          ) n ds
+        | `UF uf, _ when UfSymbol.UfSymbolSet.mem uf ufs ->
+          let t = Term.mk_app s args in
+          add t ; t
+        | _ -> Term.mk_app s args))
+      term
+  in
+  let no_env = Var.VarHashtbl.create 1 in
+  let share_args t =
+    match Term.node_of_term t with
+    | Term.T.Node (s, args) -> Term.mk_app s (List.map Term.share args)
+    | _ -> t
   in
   let collect t =
     (* Quantifiers are not supported by [Term.eval_t] *)
-    try ignore (inline t) with Invalid_argument _ -> ()
+    try ignore (inline no_env t) with Invalid_argument _ -> ()
   in
   List.iter collect terms ;
-  Term.TermHashtbl.fold (fun t () acc -> t :: acc) found []
+  Term.TermHashtbl.fold (fun t () acc -> share_args t :: acc) found []
 
 let divisions_of_terms trans_sys terms =
   unspecified_applications_of_terms
@@ -2057,7 +2074,8 @@ let divisions_of_terms trans_sys terms =
    the variables at offsets zero and one *)
 let unspecified_applications trans_sys ufs =
   let terms =
-    global_constraints trans_sys
+    (* Converted as in [assert_global_constraints] *)
+    List.map Term.convert_select (global_constraints trans_sys)
     @ init_of_bound None trans_sys Numeral.zero
     :: trans_of_bound None trans_sys Numeral.one
     :: List.map snd (props_list_of_bound trans_sys Numeral.zero)

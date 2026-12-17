@@ -721,7 +721,7 @@ let model_at_k_of_path path k =
   (* Create hash table of same size *)
   let model =
     { vars = VT.create (SVT.length path.path_vars) ;
-      apps = Term.TermHashtbl.copy path.path_apps }
+      apps = path.path_apps }
   in
 
   (* Iterate over path and add to model *)
@@ -768,7 +768,7 @@ let models_of_path path =
            List.map
              (fun _ ->
                 { vars = VT.create (SVT.length path.path_vars) ;
-                  apps = Term.TermHashtbl.copy path.path_apps })
+                  apps = path.path_apps })
              sv_path 
 
          else
@@ -885,8 +885,13 @@ let set_var_offset k model =
    model. *)
 let apply_and_merge f model1 model2 = 
 
-  (* Make a deep copy of the hash tables *)
-  let model' = copy model1 in
+  (* Make a deep copy of the hash tables, except that the models of the steps
+     of a path share their table of applications (see [models_of_path]) *)
+  let same_apps = model1.apps == model2.apps in
+  let model' =
+    if same_apps then { model1 with vars = VT.copy model1.vars }
+    else copy model1
+  in
 
   (* Add all assignments from second model, replace possibly existing
      assignments in first model *)
@@ -896,7 +901,8 @@ let apply_and_merge f model1 model2 =
        VT.replace model'.vars v' t_or_l')
     model2.vars;
 
-  Term.TermHashtbl.iter (set_application model') model2.apps ;
+  if not same_apps then
+    Term.TermHashtbl.iter (set_application model') model2.apps ;
 
   (* Return fresh model *)
   model'

@@ -2352,6 +2352,56 @@ let reinterpret_select term =
       term
 
 
+(* Subterms under a binder are not visited, so that no bound variable is
+   taken out of its scope *)
+let share term =
+  let occurrences = TermHashtbl.create 17 in
+  let rec count t =
+    match node_of_term t with
+    | T.Node (_, args) -> (
+      match TermHashtbl.find_opt occurrences t with
+      | Some n -> TermHashtbl.replace occurrences t (succ n)
+      | None ->
+        TermHashtbl.add occurrences t 1 ;
+        List.iter count args)
+    | _ -> ()
+  in
+  count term ;
+  let rebuilt = TermHashtbl.create 17 in
+  (* The bindings of each level, which use the variables of those below *)
+  let levels = Hashtbl.create 17 in
+  let fresh = ref 0 in
+  (* The term with the variables of its subterms, and the number of levels
+     it is in the scope of *)
+  let rec rebuild t =
+    match node_of_term t with
+    | T.Node (s, args) -> (
+      match TermHashtbl.find_opt rebuilt t with
+      | Some res -> res
+      | None ->
+        let args, args_levels = List.map rebuild args |> List.split in
+        let t' = mk_app s args in
+        let level = List.fold_left max 0 args_levels in
+        let res =
+          if TermHashtbl.find occurrences t = 1 then t', level
+          else (
+            let v = Var.mk_binder_var (type_of_term t) !fresh in
+            incr fresh ;
+            let bindings =
+              Hashtbl.find_opt levels level |> Option.value ~default:[]
+            in
+            Hashtbl.replace levels level ((v, t') :: bindings) ;
+            mk_var v, succ level)
+        in
+        TermHashtbl.add rebuilt t res ;
+        res)
+    | _ -> t, 0
+  in
+  let term', depth = rebuild term in
+  if depth = 0 then term
+  else mk_let_chain (List.init depth (Hashtbl.find levels)) term'
+
+
 let apply_subst sigma term =
   map (fun _ t ->
       match node_of_term t with

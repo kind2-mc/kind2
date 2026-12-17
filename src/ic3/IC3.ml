@@ -2932,9 +2932,16 @@ let extract_cex_path solver trans_sys trace =
   (* The values of the divisions by zero in the models of all the steps,
      which are models of different checks *)
   let applications = ref [] in
-  let read_model solver =
+  (* [states] is the offset of the last state of the model that is in the
+     path: another one may give other values to the divisions by zero *)
+  let read_model states solver =
     let model =
       get_var_values
+        ~applications:
+          (List.filter (fun t ->
+             match Term.var_offsets_of_term t with
+             | _, Some u -> Numeral.(u <= states)
+             | _, None -> true) !(division_terms ()))
         solver
         (TransSys.get_state_var_bounds trans_sys)
         (TransSys.vars_of_bounds trans_sys Numeral.zero Numeral.one)
@@ -2975,7 +2982,7 @@ let extract_cex_path solver trans_sys trace =
             let path', state = 
               add_to_path
                 (* SMTSolver.get_model solver *)
-                (read_model solver)
+                (read_model Numeral.one solver)
                 path
                 (TransSys.state_vars trans_sys)
                 Numeral.one
@@ -3033,7 +3040,7 @@ let extract_cex_path solver trans_sys trace =
                  constraint for state *)
               add_to_path
                 (* SMTSolver.get_model solver *)
-                (read_model solver)
+                (read_model Numeral.zero solver)
                 []
                 (TransSys.state_vars trans_sys)
                 Numeral.zero)

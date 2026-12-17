@@ -142,10 +142,13 @@ val path_from_model : StateVar.t list -> t -> Numeral.t -> path
     All value paths are of equal lengths. *)
 val path_length : path -> int
 
-(** Extract values at instant [k] from the path and return a model *)
+(** Extract values at instant [k] from the path and return a model. The model
+    shares the table of applications of the path, which must not be
+    changed. *)
 val model_at_k_of_path : path -> Numeral.t -> t
 
-(** Return a list of models, one for each step on the path *)
+(** Return a list of models, one for each step on the path. The models share
+    the table of applications of the path, which must not be changed. *)
 val models_of_path : path -> t list 
 
 (** Return true if the predicate [p] applies at one step of the path *)
