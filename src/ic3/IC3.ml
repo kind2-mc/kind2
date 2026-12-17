@@ -1660,9 +1660,10 @@ let rec block solver input_sys aparam trans_sys prop_set term_tbl predicates =
                            ",@ ")
                         (F.bindings r_i));
 
-                   (* The new blocking clause is not subsumed, because
-                      otherwise we would not get the counterexample *)
-                   (* if F.is_subsumed r_i block_clause_gen_literals then r_i else *)
+                   (* A clause of the frame may subsume the new one: the
+                      empty clause, if the frame has no state left. The
+                      frame then blocks the cube already. *)
+                   if F.is_subsumed r_i block_clause_gen_literals then r_i else
 
                    (* Subsume in this frame and add *)
                    F.subsume r_i block_clause_gen_literals
