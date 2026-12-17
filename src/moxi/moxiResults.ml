@@ -191,7 +191,7 @@ let pp_print_str_var_val ppf (state_var, value, changed) =
 
 
 let pp_print_last_step_of_trace (trans_sys : TransSys.t) path ppf k =
-  let model_list = Model.path_to_list path in
+  let model_list = (Model.trace_of_path path).Model.trace_vars in
   let formatted_svar_names = get_state_var_vals_at_k_all trans_sys model_list k in
   let any_change =
     List.fold_left (fun change_detected (_, _, svar_changed) ->
@@ -220,7 +220,7 @@ let pp_print_step_of_trace (trans_sys : TransSys.t) prop path ppf k =
       (Term.state_vars_of_term prop.Property.prop_term)
   in
 
-  let model_list = Model.path_to_list path in
+  let model_list = (Model.trace_of_path path).Model.trace_vars in
   let values = List.map (fun reachability_svar -> 
     List.nth (List.assoc reachability_svar model_list) (Numeral.to_int k + 1)
   ) reachability_svars  in
@@ -300,7 +300,7 @@ let pp_print_trail encoding trans_sys prop ppf path =
 let pp_print_cex_trail encoding trans_sys prop prefix ppf cex = 
   Format.fprintf ppf "@[<hv 2>:trail@ (%s (@[<v>@,%a@])@,) @]@,"
     (derived prop.Property.prop_name (if prefix then "_prefix" else "_lasso"))
-    (pp_print_trail encoding trans_sys prop) (Model.path_of_list cex)
+    (pp_print_trail encoding trans_sys prop) (Model.path_of_trace cex)
 
 let pp_print_prop_trail ppf (trans_sys, prop, encoding) =
   match Property.get_prop_status prop with 
@@ -373,7 +373,7 @@ let pp_print_prop_model: TransSys.t -> Format.formatter -> Property.t -> unit
   match Property.get_prop_status prop with
   | PropFalse cex -> 
     Format.printf "@[<hv 2>:model@ (@[<v>%a@]@])@,"
-      (pp_print_model trans_sys prop_name) cex
+      (pp_print_model trans_sys prop_name) cex.Model.trace_vars
   | PropInvariant _
   | PropKTrue _ 
   | PropUnknown -> ()

@@ -808,7 +808,7 @@ let slice_to_abstraction
 
 let slice_to_abstraction_and_property
 (type s) (input_sys: s t) analysis trans_sys cex prop
-: TransSys.t * TransSys.instance list * (SVar.t * _) list * Term.t * s t = 
+: TransSys.t * TransSys.instance list * Model.trace * Term.t * s t = 
 
   (*
   (* Filter values at instants of subsystem. *)

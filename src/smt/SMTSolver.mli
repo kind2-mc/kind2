@@ -189,11 +189,13 @@ val max_array_elements : int
     {!TermLib.canonical_array_value}. A value of another form is read
     element by element.
 
-    The model also has the values of those of [divisions], integer or real
-    divisions or remainders of two arguments, whose divisor is zero. *)
+    The model also has the values of [applications], which are applications
+    of function symbols to scalars, with a scalar value, or integer or real
+    divisions or remainders of two arguments. Those of the latter are left
+    out unless the divisor is zero. *)
 val get_var_values :
   ?array_limit:array_limit ->
-  ?divisions:Term.t list ->
+  ?applications:Term.t list ->
   t ->
   (LustreExpr.expr LustreExpr.bound_or_fixed list) StateVar.StateVarHashtbl.t ->
   Var.t list -> Model.t

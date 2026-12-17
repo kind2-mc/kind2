@@ -125,7 +125,7 @@ val pp_print_term_as_expr : _ t -> TransSys.t -> Format.formatter -> Term.t -> u
 
 val slice_to_abstraction : 'a t -> Analysis.param -> TransSys.t -> 'a t
 
-val slice_to_abstraction_and_property : 'a t -> Analysis.param -> TransSys.t -> (StateVar.t * Model.value list) list -> Property.t -> TransSys.t * TransSys.instance list * (StateVar.t * Model.value list) list * Term.t * 'a t
+val slice_to_abstraction_and_property : 'a t -> Analysis.param -> TransSys.t -> Model.trace -> Property.t -> TransSys.t * TransSys.instance list * Model.trace * Term.t * 'a t
 
 val retrieve_lustre_nodes : _ t -> LustreNode.t list
 

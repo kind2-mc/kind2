@@ -170,7 +170,8 @@ let check_properties analyze in_sys param sys =
   |> List.fold_left (fun acc { Property.prop_status } ->
     match acc, prop_status with
     | None, _ -> None
-    | Some cexs, Property.PropFalse cex -> Some (cex :: cexs)
+    | Some cexs, Property.PropFalse cex ->
+      Some (cex.Model.trace_vars :: cexs)
     | Some cexs, Property.PropInvariant _ -> Some cexs
     | Some _, _ -> None)
     (Some [])

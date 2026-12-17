@@ -728,6 +728,14 @@ val convert_select : t -> t
     using the fun-rec option of cvc5, it does nothing otherwise. *)
 val partial_selects : t -> t * UfSymbol.t list
 
+(** Bind the subterms that occur more than once to variables with lets.
+
+    Terms are hash-consed, so that the size of a term with its lets unfolded
+    can be exponential in the number of its distinct subterms, and most
+    functions and the solvers traverse or print it as a tree. The size of the
+    term returned is linear in that number. *)
+val share : t -> t
+
 (** Inverse transformation of [!convert_select] *)
 val reinterpret_select : t -> t
 

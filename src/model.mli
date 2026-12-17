@@ -49,8 +49,21 @@ type t = {
   apps : Term.t Term.TermHashtbl.t
 }
 
-(** A path is a map of state variables to assignments *)
-type path = value list StateVar.StateVarHashtbl.t
+(** A path has the assignments to the state variables at each step, and the
+    values of applications, as in {!t}. These are the same at all steps. *)
+type path = {
+  path_vars : value list StateVar.StateVarHashtbl.t ;
+  path_apps : Term.t Term.TermHashtbl.t
+}
+
+(** A path as association lists *)
+type trace = {
+  trace_vars : (StateVar.t * value list) list ;
+  trace_apps : (Term.t * Term.t) list
+}
+
+(** The trace without variables *)
+val empty_trace : trace
 
 (** Equality over values of model *)
 val equal_value : value -> value -> bool
@@ -82,6 +95,14 @@ val copy : t -> t
 (** The value of an application to constants, if the model has one *)
 val find_application : t -> Term.t -> Term.t option
 
+(** The values of the applications in the model *)
+val applications : t -> (Term.t * Term.t) list
+
+(** The applications that have one value only in the list, each once, and
+    whether some have several, as the list may come from different models *)
+val consistent_applications :
+  (Term.t * Term.t) list -> (Term.t * Term.t) list * bool
+
 (** Set the value of an application to constants *)
 val set_application : t -> Term.t -> Term.t -> unit
 
@@ -97,14 +118,14 @@ val of_list : (Var.t * value) list -> t
 (** Return an association list with the assignments in the model *)
 val to_list : t -> (Var.t * value) list
 
-(** Return an association list with the assignments in the model *)
-val path_to_list : path -> (StateVar.t * value list) list
+(** Create a path of a trace *)
+val path_of_trace : trace -> path
 
-(** Create a model of an association list *)
-val path_of_list : (StateVar.t * value list) list -> path
+(** Return the trace of a path *)
+val trace_of_path : path -> trace
 
-(** Create a model of an association list *)
-val path_of_term_list : (StateVar.t * Term.t list) list -> path
+(** Import a trace from a different instance *)
+val import_trace : trace -> trace
 
 (** Convert a model to a path
 
@@ -112,7 +133,8 @@ val path_of_term_list : (StateVar.t * Term.t list) list -> path
     values for each of the state variables in [s] from the offset zero
     up to [k]. The lists of values for each state variable are of
     equal length. Values that are not defined in the model are filled
-    with {!TermLib.default_of_type}. *)
+    with {!TermLib.default_of_type}. The path has the values of the
+    applications in the model. *)
 val path_from_model : StateVar.t list -> t -> Numeral.t -> path
 
 (** Return the length of the value paths 
@@ -120,10 +142,13 @@ val path_from_model : StateVar.t list -> t -> Numeral.t -> path
     All value paths are of equal lengths. *)
 val path_length : path -> int
 
-(** Extract values at instant [k] from the path and return a model *)
+(** Extract values at instant [k] from the path and return a model. The model
+    shares the table of applications of the path, which must not be
+    changed. *)
 val model_at_k_of_path : path -> Numeral.t -> t
 
-(** Return a list of models, one for each step on the path *)
+(** Return a list of models, one for each step on the path. The models share
+    the table of applications of the path, which must not be changed. *)
 val models_of_path : path -> t list 
 
 (** Return true if the predicate [p] applies at one step of the path *)

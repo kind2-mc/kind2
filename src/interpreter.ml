@@ -242,7 +242,11 @@ let main ?(contract_monitor=false) input_file input_sys _ trans_sys =
         Model.path_from_model 
           (TransSys.state_vars trans_sys)
             (* (SMTSolver.get_model solver) *)
-            (SMTSolver.get_var_values solver
+            (SMTSolver.get_var_values
+               ~applications:
+                 (TransSys.applications_of_bounds trans_sys
+                    Numeral.zero (Numeral.of_int steps))
+               solver
                (TransSys.get_state_var_bounds trans_sys)
                (TransSys.vars_of_bounds trans_sys
                   Numeral.zero (Numeral.of_int steps)))
@@ -254,7 +258,7 @@ let main ?(contract_monitor=false) input_file input_sys _ trans_sys =
         ~full_contract:contract_monitor
         input_sys
         trans_sys 
-        (Model.path_to_list path)
+        (Model.trace_of_path path)
 
     )
 

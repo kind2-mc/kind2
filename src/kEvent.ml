@@ -51,7 +51,7 @@ let div_by_zero_text prop_name = [
 type event =
   | Invariant of string list * Term.t * Certificate.t * bool
   | PropStatus of string * Property.prop_status
-  | StepCex of string * (StateVar.t * Model.value list) list
+  | StepCex of string * Model.trace
 
 
 (* Rebuild the hash-consed values of an event in the tables of the
@@ -66,15 +66,6 @@ type event =
 
    Every event coming from another domain must go through this. *)
 
-(* [rev_map] rather than [map]: a counterexample can be long enough for
-   the stack to matter. *)
-let import_cex cex =
-  List.rev_map
-    (fun (sv, vs) ->
-      (StateVar.import sv, List.rev_map Model.import_value vs |> List.rev))
-    cex
-  |> List.rev
-
 let import_event = function
 
   | Invariant (scope, term, (k, phi), two_state) ->
@@ -85,9 +76,9 @@ let import_event = function
     PropStatus (p, Property.PropInvariant (k, Term.import phi))
 
   | PropStatus (p, Property.PropFalse cex) ->
-    PropStatus (p, Property.PropFalse (import_cex cex))
+    PropStatus (p, Property.PropFalse (Model.import_trace cex))
 
-  | StepCex (p, cex) -> StepCex (p, import_cex cex)
+  | StepCex (p, cex) -> StepCex (p, Model.import_trace cex)
 
   (* Nothing hash-consed to rebuild *)
   | PropStatus (_, (Property.PropUnknown | Property.PropKTrue _)) as e -> e
@@ -111,7 +102,7 @@ let pp_print_event ppf = function
   | PropStatus (p, Property.PropInvariant (k, _)) -> 
     Format.fprintf ppf "@[<hv>Property %s invariant (%d-inductive)@]" p k
 
-  | PropStatus (p, Property.PropFalse []) -> 
+  | PropStatus (p, Property.PropFalse { Model.trace_vars = [] }) -> 
     Format.fprintf ppf "@[<hv>Property %s false@]" p
 
   | PropStatus (p, Property.PropFalse cex) ->
@@ -419,9 +410,10 @@ let dump_pt level title ppf print =
 
 let pp_print_trace_pt ?(title="Counterexample") ?(color="red")
   dump level input_sys analysis trans_sys prop_name disproved ppf
-= function
+trace
+= match trace.Model.trace_vars with
 | [] -> ()
-| trace -> (
+| _ -> (
 
   (* Slice trace and transitions system to property *)
   let trans_sys, _, trace, input_sys =
@@ -435,7 +427,7 @@ let pp_print_trace_pt ?(title="Counterexample") ?(color="red")
       color
       title
       (InputSystem.pp_print_path_pt ?prop_name input_sys trans_sys disproved)
-      (Model.path_of_list trace);
+      (Model.path_of_trace trace);
   in
 
   if dump then (
@@ -461,7 +453,7 @@ let pp_print_path_pt ?(full_contract = false) input_sys trans_sys ppf path =
   Format.fprintf ppf 
     "%a"
     (InputSystem.pp_print_path_pt ~full_contract input_sys trans_sys true)
-    (Model.path_of_list path)
+    (Model.path_of_trace path)
 
 
 (* Output execution path as plain text *)
@@ -494,7 +486,7 @@ let cex_pt ?(wa_model=[]) mdl level input_sys analysis trans_sys prop cex dispro
           warning_tag
           prop
           pp_print_kind_module_pt mdl
-          (function ppf -> match cex with
+          (function ppf -> match cex.Model.trace_vars with
              | [] -> ()
              | ((_, c) :: _) -> Format.fprintf ppf "for k=%d " (List.length c))
           (Stat.get_float Stat.analysis_time)
@@ -547,7 +539,7 @@ let cex_pt ?(wa_model=[]) mdl level input_sys analysis trans_sys prop cex dispro
               pp_print_kind_module_pt mdl
             | false, Property.Reachable _ -> "has a step k-induction witness"
         )
-        (function ppf -> match cex with
+        (function ppf -> match cex.Model.trace_vars with
            | [] -> ()
          | ((_, c) :: _) ->
            (List.length c) - 1 |> Format.fprintf ppf "for k=%d ")
@@ -653,19 +645,19 @@ let pp_print_status_of_prop = (function ppf -> (function
                   | Property.PropInvariant (n, _), Property.Reachable None -> 
                     Format.fprintf ppf "@{<red_b>unreachable (k=%d)@}" n 
           
-                  | Property.PropFalse [], Property.Invariant -> 
+                  | Property.PropFalse { Model.trace_vars = [] }, Property.Invariant -> 
                     Format.fprintf ppf "@{<red_b>invalid@}"
 
-                  | Property.PropFalse [], Property.Reachable Some (From ts) -> 
+                  | Property.PropFalse { Model.trace_vars = [] }, Property.Reachable Some (From ts) -> 
                     Format.fprintf ppf "@{<green_b>reachable in %d steps or more@}" ts
 
-                  | Property.PropFalse [], Property.Reachable Some (Within ts) -> 
+                  | Property.PropFalse { Model.trace_vars = [] }, Property.Reachable Some (Within ts) -> 
                     Format.fprintf ppf "@{<green_b>reachable in %d steps or less@}" ts
 
-                  | Property.PropFalse [], Property.Reachable Some (At ts) -> 
+                  | Property.PropFalse { Model.trace_vars = [] }, Property.Reachable Some (At ts) -> 
                     Format.fprintf ppf "@{<green_b>reachable at step %d@}" ts
 
-                  | Property.PropFalse [], Property.Reachable Some (FromWithin (ts1, ts2)) -> 
+                  | Property.PropFalse { Model.trace_vars = [] }, Property.Reachable Some (FromWithin (ts1, ts2)) -> 
                     Format.fprintf ppf "@{<green_b>reachable between steps %d and %d@}" ts1 ts2
 
                   | Property.PropFalse cex, Property.Invariant -> 
@@ -871,7 +863,7 @@ let pp_print_sliced_trace_xml
     "@[<hv 2>\ <%s>%a@]@,</%s>"
     tag
     (InputSystem.pp_print_path_xml ?prop_name input_sys trans_sys disproved)
-    (Model.path_of_list trace)
+    (Model.path_of_trace trace)
     tag
 
 (* Pretty-print a trace
@@ -885,13 +877,14 @@ let pp_print_trace_xml
     trans_sys
     prop_name
     disproved
-    ppf =
+    ppf
+    trace =
 
-  function
+  match trace.Model.trace_vars with
 
     | [] -> ()
 
-    | trace ->
+    | _ ->
       (
         (* Slice trace and transitions system to property *)
         let trans_sys, _, trace, input_sys =
@@ -910,7 +903,7 @@ let pp_print_path_xml input_sys trans_sys ppf path =
   Format.fprintf ppf 
     "%a"
     (InputSystem.pp_print_path_xml input_sys trans_sys true)
-    (Model.path_of_list path)
+    (Model.path_of_trace path)
 
 
 (* Output execution path as XML *)
@@ -927,7 +920,7 @@ let execution_path_xml level input_sys trans_sys path =
 (* Output disproved property as XML *)
 let cex_xml
 ?(wa_model=[]) mdl level input_sys analysis trans_sys prop_name (
-  cex : (StateVar.t * Model.value list) list
+  cex : Model.trace
 ) disproved = 
 
   let prop = TransSys.property_of_name trans_sys prop_name in
@@ -971,10 +964,10 @@ let cex_xml
        the property stays unknown. Nothing is sliced when the output is
        ignored. *)
     let sliced_cex =
-      match cex with
+      match cex.Model.trace_vars with
       | [] -> None
       | _ when not (output_on_level level) -> None
-      | cex ->
+      | _ ->
         Some (
           slice_trans_sys_and_cex_to_property
             input_sys analysis trans_sys (Some prop_name) cex
@@ -994,9 +987,9 @@ let cex_xml
       (Lib.escape_xml_string prop_name) 
       (prop_attributes_xml trans_sys prop_name)
       (Stat.get_float Stat.analysis_time)
-      (function ppf -> match cex with 
+      (function ppf -> match cex.Model.trace_vars with 
          | [] -> () 
-         | cex ->
+         | _ ->
           (Property.length_of_cex cex) - 1 |> Format.fprintf ppf "<K>%d</K>@,")
       pp_print_kind_module_xml_src mdl
       (function ppf -> match comment with
@@ -1088,14 +1081,14 @@ let prop_status_xml level trans_sys prop_status_kind =
                  | Property.PropKTrue _ -> Format.fprintf ppf "unknown"
                  | Property.PropInvariant _ when k = Property.Invariant -> Format.fprintf ppf "valid"
                  | Property.PropInvariant _ -> Format.fprintf ppf "unreachable"
-                 | Property.PropFalse [] 
+                 | Property.PropFalse { Model.trace_vars = [] } 
                  | Property.PropFalse _ when k = Property.Invariant -> Format.fprintf ppf "falsifiable"
                  | Property.PropFalse _ -> Format.fprintf ppf "reachable")
               s
               (function ppf -> function
                  | Property.PropUnknown
                  | Property.PropInvariant _
-                 | Property.PropFalse [] -> ()
+                 | Property.PropFalse { Model.trace_vars = [] } -> ()
                  | Property.PropKTrue n when k = Property.Invariant -> 
                    Format.fprintf 
                      ppf 
@@ -1268,7 +1261,7 @@ let pp_print_sliced_trace_json
     "\"%s\" :%a"
     object_name
     (InputSystem.pp_print_path_json ?prop_name input_sys trans_sys disproved)
-    (Model.path_of_list trace)
+    (Model.path_of_trace trace)
 
 (* Pretty-print a counterexample
 
@@ -1281,13 +1274,14 @@ let pp_print_trace_json
     trans_sys
     prop_name
     disproved
-    ppf =
+    ppf
+    trace =
 
-  function
+  match trace.Model.trace_vars with
 
     | [] -> ()
 
-    | trace ->
+    | _ ->
       (
         (* Slice trace and transitions system to property *)
         let trans_sys, _, trace, input_sys =
@@ -1331,10 +1325,10 @@ let cex_json ?(wa_model=[]) mdl level input_sys analysis trans_sys prop cex disp
        the property stays unknown. Nothing is sliced when the output is
        ignored. *)
     let sliced_cex =
-      match cex with
+      match cex.Model.trace_vars with
       | [] -> None
       | _ when not (output_on_level level) -> None
-      | cex ->
+      | _ ->
         Some (
           slice_trans_sys_and_cex_to_property
             input_sys analysis trans_sys (Some prop) cex
@@ -1366,9 +1360,9 @@ let cex_json ?(wa_model=[]) mdl level input_sys analysis trans_sys prop cex disp
       (Lib.escape_json_string prop)
       (function ppf -> prop_attributes_json ppf trans_sys prop)
       (Stat.get_float Stat.analysis_time)
-      (function ppf -> match cex with
+      (function ppf -> match cex.Model.trace_vars with
          | [] -> ()
-         | cex -> let k = (Property.length_of_cex cex) - 1 in
+         | _ -> let k = (Property.length_of_cex cex) - 1 in
            Format.fprintf ppf "\"k\" : %d,@," k)
       (short_name_of_kind_module mdl) answer
       (function ppf -> match wa_model with
@@ -1424,7 +1418,7 @@ let execution_path_json level input_sys trans_sys path=
     "
     Log.print_json_sep
     (InputSystem.pp_print_path_json input_sys trans_sys true)
-    (Model.path_of_list path)
+    (Model.path_of_trace path)
 
 
 (* Pretty-print a list of properties and their status *)
@@ -2486,9 +2480,12 @@ let update_trans_sys_sub input_sys analysis trans_sys events =
     | (m, StepCex (p, cex)) :: tl -> 
 
       (* remove uninterresting first state for step counterexamples *)
-      let cex = List.map (function
-          | (_, []) as c -> c
-          | (sv, _::vl) -> sv, vl) cex
+      let cex =
+        { cex with
+          Model.trace_vars =
+            List.map (function
+              | (_, []) as c -> c
+              | (sv, _::vl) -> sv, vl) cex.Model.trace_vars }
       in
 
       (* Output disproved property *)

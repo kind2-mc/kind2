@@ -82,9 +82,9 @@ val requested : unit -> Scope.t list
     when the system leaves out the finiteness constraints of some
     containers, as the model may have infinite ones. *)
 val suspect :
-  TransSys.t -> string -> (StateVar.t * Model.value list) list ->
+  TransSys.t -> string -> Model.trace ->
   [ `Reached of Scope.t list
-  | `Genuine of (StateVar.t * Model.value list) list ]
+  | `Genuine of Model.trace ]
 
 (** The formulas that fix the term of a variable to its value in a
     counterexample: an array of known size to the values of its elements;
@@ -128,7 +128,7 @@ val declare_and_init : SMTSolver.t -> TransSys.t -> Numeral.t -> unit
 val check_abstractions :
   sliced:(unit -> TransSys.t option) ->
   at_end:(Scope.t -> 'a option) ->
-  TransSys.t -> string -> (StateVar.t * Model.value list) list ->
+  TransSys.t -> string -> Model.trace ->
   [ `Report | `Give_up of (Scope.t * 'a) list ]
 
 (** The properties recorded by [check_abstractions] since [reset] *)

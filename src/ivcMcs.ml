@@ -53,7 +53,7 @@ type 'a analyze_func =
     TransSys.t ->
     unit
 
-type counterexample = (StateVar.t * Model.value list) list
+type counterexample = Model.trace
 
 type additional_info = {
   approximation: bool
@@ -715,7 +715,7 @@ let get_counterexample_actsvs prop_names sys actsvs =
     begin match TS.get_prop_status sys p with
       | Property.PropFalse cex ->
         let svs = SVSet.of_list actsvs in
-        cex
+        cex.Model.trace_vars
         |> List.filter (fun (sv, values) ->
           SVSet.mem sv svs && is_model_value_true (List.hd values)
         )
@@ -733,7 +733,7 @@ let get_counterexamples_actsvs prop_names sys actsvs =
     begin match TS.get_prop_status sys p with
       | Property.PropFalse cex ->
         let svs = SVSet.of_list actsvs in
-        cex
+        cex.Model.trace_vars
         |> List.filter (fun (sv, values) ->
           SVSet.mem sv svs && is_model_value_true (List.hd values)
         )
@@ -965,6 +965,7 @@ let compute_local_cs sys prop_names enter_nodes cex keep test =
     let model =
       (* SMTSolver.get_model solver *)
       SMTSolver.get_var_values
+        ~applications:(TransSys.applications_of_bounds sys Numeral.zero num_k)
         solver
         (TransSys.get_state_var_bounds sys)
         (TransSys.vars_of_bounds sys Numeral.zero num_k)
@@ -993,7 +994,7 @@ let compute_local_cs sys prop_names enter_nodes cex keep test =
     let cex =
       Model.path_from_model
         (TS.state_vars sys) model num_k
-      |> Model.path_to_list
+      |> Model.trace_of_path
     in
 
     let active_svs =

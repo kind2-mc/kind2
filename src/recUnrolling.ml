@@ -510,7 +510,7 @@ let max_evaluation_rounds = 8
    functions, unlike in the counterexample, where those calls may have any
    value. With [~with_path:false], the path is not read, and is [None]. *)
 let outcome ?(abstracted = false) ?(with_path = true) sys prop cex =
-  let path = Model.path_of_list cex in
+  let path = Model.path_of_trace cex in
   let k = Numeral.of_int (Model.path_length path - 1) in
   let steps = List.init (Numeral.to_int k + 1) Numeral.of_int in
   let instances =
@@ -540,7 +540,7 @@ let outcome ?(abstracted = false) ?(with_path = true) sys prop cex =
              && StateVar.StateVarSet.mem sv state_vars ->
            fix_value (var_at sv Numeral.zero) value
          | _ -> [])
-      cex
+      cex.Model.trace_vars
   in
   let settled_under_constants = Facts.create 16 in
   (* The terms whose values tell the calls the model executes. The value of
@@ -686,13 +686,14 @@ let outcome ?(abstracted = false) ?(with_path = true) sys prop cex =
       let model =
         SMTSolver.get_var_values
           ~array_limit:(`Omit SMTSolver.max_array_elements)
+          ~applications:(TransSys.applications_of_bounds sys Numeral.zero k)
           solver
           (TransSys.get_state_var_bounds sys)
           (TransSys.vars_of_bounds sys Numeral.zero k)
       in
       Some
         (Model.path_from_model (TransSys.state_vars sys) model k
-         |> Model.path_to_list)
+         |> Model.trace_of_path)
     with
     | SMTSolver.Timeout ->
       (* The solver was killed on its timeout, the instance is gone *)
@@ -721,7 +722,7 @@ let outcome ?(abstracted = false) ?(with_path = true) sys prop cex =
     in
     assert_trans Numeral.one ;
     (* The inputs and the constants at every step of the counterexample *)
-    cex |> List.iter (fun (sv, values) ->
+    cex.Model.trace_vars |> List.iter (fun (sv, values) ->
       if (StateVar.is_input sv || StateVar.is_const sv)
       && StateVar.StateVarSet.mem sv state_vars then
         values |> List.iteri (fun i value ->

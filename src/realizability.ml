@@ -451,6 +451,7 @@ let get_and_declare_actlits solver sys core =
 let get_var_values_at_offset solver sys offset =
   (* Get variables values at offset 0 (base) or 1 (!base) *)
   SMTSolver.get_var_values
+    ~applications:(TransSys.applications_of_bounds sys Numeral.zero offset)
     solver
     (TransSys.get_state_var_bounds sys)
     (TransSys.vars_of_bounds sys offset offset)
@@ -513,15 +514,23 @@ let build_conflict_set in_sys unsat_core_lits core =
   let core' = ME.filter_core actlits core in
   ME.core_to_loc_core in_sys core'
 
+(* The trace [cex] with the state of the model [m] added. The two may give
+   different values to an application, as they are models of different
+   queries. *)
 let build_countertrace cex m =
-  match cex with
+  let trace_apps =
+    Model.applications m @ cex.Model.trace_apps
+    |> Model.consistent_applications
+    |> fst
+  in
+  let trace_vars = match cex.Model.trace_vars with
   | [] -> (
     Model.to_list m |> List.map (fun (v, vl) ->
       Var.state_var_of_state_var_instance v, [vl]
     )
   )
-  | _ -> (
-    cex |> List.map (fun (sv, values) ->
+  | trace_vars -> (
+    trace_vars |> List.map (fun (sv, values) ->
       let v = Var.mk_state_var_instance sv Numeral.one in
       match Var.VarHashtbl.find_opt m.Model.vars v with
       | Some vl -> (
@@ -533,6 +542,8 @@ let build_countertrace cex m =
       | None -> assert false
     )
   )
+  in
+  { Model.trace_vars ; trace_apps }
 
 
 let compute_deadlocking_trace_max_smt_impl solver sys cex offset act_terms =
@@ -666,7 +677,7 @@ let compute_deadlocking_trace_and_conflict
   let vr, cex, is_base, offset, contr_vars =
     match u_result with
 
-    | BaseCase vr -> vr, [], true, Numeral.zero, controllable_vars_at_0
+    | BaseCase vr -> vr, Model.empty_trace, true, Numeral.zero, controllable_vars_at_0
 
     | FunctionCase _ ->
       raise (Trace_or_conflict_computation_failed
@@ -713,7 +724,7 @@ let compute_deadlocking_trace_and_conflict
   in
 
   let cex_assigns =
-    cex |> List.map (fun (sv, values) ->
+    cex.Model.trace_vars |> List.map (fun (sv, values) ->
       Var.mk_state_var_instance sv Numeral.zero,
       List.rev values |> List.hd
     )

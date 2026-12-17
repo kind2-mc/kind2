@@ -825,55 +825,113 @@ let max_array_elements = 1 lsl 16
 
 (* Get values of terms in the current context, in one query: the values
    are those of the terms in order, whatever terms the solver repeats *)
-let get_term_values_at_once s terms =
+(* As [get_term_values_at_once], given the type of each term *)
+let get_typed_term_values_at_once s typed_terms =
   let module S = (val s.solver_inst) in
-  if terms = [] then [] else
-  match prof_get_value s (List.map S.Conv.smtexpr_of_term terms) with
-  | `Values m when List.length m = List.length terms ->
-    List.map2 (fun term (_, smt_value) ->
+  if typed_terms = [] then [] else
+  match
+    prof_get_value s
+      (List.map (fun (t, _) -> S.Conv.smtexpr_of_term t) typed_terms)
+  with
+  | `Values m when List.length m = List.length typed_terms ->
+    List.map2 (fun (term, ty) (_, smt_value) ->
       let value = S.Conv.term_of_smtexpr smt_value in
       if
         Type.equal_types (Term.type_of_term value) Type.t_int &&
-        Type.equal_types (Term.type_of_term term) Type.t_real
+        Type.equal_types (Lazy.force ty) Type.t_real
       then (term, Term.mk_to_real value)
       else (term, value)
-    ) terms m
+    ) typed_terms m
   | `Values _ -> failwith "Unexpected number of values in a get-value response"
   | r -> smt_error s r
 
-(* Set the values of the divisions by zero among [divisions], terms with two
-   arguments, in the model. The dividends and the values are read for the
-   divisions whose divisor is zero only. *)
-let set_division_values s model divisions =
-  let divisor t =
-    match Term.node_args_of_term t with [_; d] -> d | _ -> assert false
-  in
-  let dividend t = List.hd (Term.node_args_of_term t) in
-  (* The solver may give a negative number or a fraction as an application *)
-  let constants terms =
-    get_term_values_at_once s terms
+let get_term_values_at_once s terms =
+  get_typed_term_values_at_once s
+    (List.map (fun t -> t, lazy (Term.type_of_term t)) terms)
+
+(* Set the values of [applications] in the model. Those of a division are
+   read only if its divisor is zero.
+
+   The types of the terms are those the symbols give: the arguments share
+   their subterms with lets (see [TransSys.applications_of_bounds]), which
+   [Term.type_of_term] would take apart again at every node. *)
+let set_application_values s model applications =
+  (* Reduced to the form the evaluation gives to a constant *)
+  let constants typed_terms =
+    get_typed_term_values_at_once s typed_terms
     |> List.map (fun (_, value) -> Simplify.simplify_term [] value)
   in
-  let is_constant t = Term.is_numeral t || Term.is_decimal t in
+  (* The type of the application, and those of its arguments *)
+  let types t s args =
+    match Symbol.node_of_symbol s with
+    | `UF uf ->
+      lazy (UfSymbol.res_type_of_uf_symbol uf),
+      List.map Lazy.from_val (UfSymbol.arg_type_of_uf_symbol uf)
+    | `INTDIV | `MOD -> lazy Type.t_int, List.map (fun _ -> lazy Type.t_int) args
+    | `DIV -> lazy Type.t_real, List.map (fun _ -> lazy Type.t_real) args
+    | _ ->
+      lazy (Term.type_of_term t),
+      List.map (fun a -> lazy (Term.type_of_term a)) args
+  in
+  (* An application without arguments is a constant symbol *)
+  let destruct t =
+    match Term.destruct t with
+    | Term.T.App (s, args) -> s, args
+    | Term.T.Const s -> s, []
+    | _ -> invalid_arg "set_application_values"
+  in
+  let is_constant t =
+    Term.is_numeral t || Term.is_decimal t || Term.is_bool t
+    || Term.is_bitvector t
+  in
   let is_zero t =
     if Term.is_numeral t then Numeral.(equal (Term.numeral_of_term t) zero)
     else Term.is_decimal t && Decimal.(equal (Term.decimal_of_term t) zero)
   in
-  let by_zero =
-    List.combine divisions (constants (List.map divisor divisions))
-    |> List.filter (fun (_, d) -> is_zero d)
+  let divisions, others =
+    List.partition_map (fun t ->
+      let s, args = destruct t in
+      match Symbol.node_of_symbol s, args with
+      | (`INTDIV | `DIV | `MOD), [_; d] -> Left (t, d)
+      | _ -> Right t
+    ) applications
   in
-  let values = constants (List.map fst by_zero) in
-  List.combine by_zero (constants (List.map (fun (t, _) -> dividend t) by_zero))
-  |> List.iter2 (fun value ((t, zero), n) ->
-    if is_constant n && is_constant value then
-      Model.set_application model
-        (Term.mk_app (Term.node_symbol_of_term t) [n; zero]) value
-  ) values
+  let divisions_by_zero =
+    List.combine divisions
+      (constants
+         (List.map (fun (t, d) ->
+            let s, args = destruct t in
+            d, List.nth (snd (types t s args)) 1) divisions))
+    |> List.filter_map (fun ((t, _), d) -> if is_zero d then Some t else None)
+  in
+  let applications = List.rev_append divisions_by_zero others in
+  (* The arguments of all the applications, in one query *)
+  let args =
+    constants
+      (List.concat_map (fun t ->
+         let s, args = destruct t in
+         List.combine args (snd (types t s args))) applications)
+  in
+  let rec set args applications values =
+    match applications, values with
+    | t :: applications, value :: values ->
+      let s, args_t = destruct t in
+      let args_t, args = Lib.list_split (List.length args_t) args in
+      if List.for_all is_constant (value :: args_t) then
+        Model.set_application model
+          (if args_t = [] then t else Term.mk_app s args_t) value ;
+      set args applications values
+    | _ -> ()
+  in
+  set args applications
+    (constants
+       (List.map (fun t ->
+          let s, args = destruct t in
+          t, fst (types t s args)) applications))
 
 
 (* Get model of the current context *)
-let get_var_values ?array_limit ?(divisions = []) s state_var_indexes vars =
+let get_var_values ?array_limit ?(applications = []) s state_var_indexes vars =
   let module S = (val s.solver_inst) in
 
   (* separate array variables *)
@@ -908,7 +966,7 @@ let get_var_values ?array_limit ?(divisions = []) s state_var_indexes vars =
       | r -> smt_error s r
   in
 
-  set_division_values s model divisions ;
+  set_application_values s model applications ;
 
   (* The number of array elements read so far, for [`Raise] *)
   let read = ref 0 in

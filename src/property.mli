@@ -29,7 +29,7 @@ type prop_status =
   | PropInvariant of Certificate.t
   (** Property is true in all reachable states *)
 
-  | PropFalse of (StateVar.t * Model.value list) list
+  | PropFalse of Model.trace
   (** Property is false at some step *)
 
   type prop_bound =
@@ -140,11 +140,11 @@ val prop_status_known : prop_status -> bool
 val set_prop_status : t -> prop_status -> unit
 val set_prop_invariant : t -> Certificate.t ->unit
 val set_prop_ktrue : t -> int -> unit
-val set_prop_false : t -> (StateVar.t * Model.value list) list -> unit
+val set_prop_false : t -> Model.trace -> unit
 
 val set_prop_unknown : t -> unit
 
-val length_of_cex :  (StateVar.t * Model.value list) list -> int
+val length_of_cex :  Model.trace -> int
 
 val get_prop_status : t -> prop_status
 
