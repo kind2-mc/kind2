@@ -1,0 +1,13 @@
+; What Kind 2 does differently depending on where it runs. Natively (the
+; default implementation, native/) it starts solvers as processes and runs
+; its engines in parallel domains. In WebAssembly (wasm/) there are neither:
+; cvc5 is a library in the same program, and the engines are fibers that
+; take turns. See ../wasm for the executable.
+
+(include_subdirs no)
+
+(library
+ (name kind2platform)
+ (libraries unix)
+ (virtual_modules concurrency platform solverProcess)
+ (default_implementation kind2platform_native))

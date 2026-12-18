@@ -153,13 +153,17 @@ let check () =
     let now = Unix.gettimeofday () in
     if now -. !last_check >= interval && now -. !last_stop >= settle then (
       last_check := now ;
-      (* The memory of the solvers of each domain *)
+      (* The memory of the solvers of each domain. Where solvers are not
+         processes, in WebAssembly, their identifiers are not those of
+         processes either, and their memory is that of Kind 2. *)
       let by_domain = Hashtbl.create 7 in
-      SMTSolver.solver_pids_by_domain ()
-      |> List.iter (fun (owner, pid) ->
-        let m = rss (string_of_int pid) in
-        Hashtbl.replace by_domain owner
-          (m + Option.value ~default:0 (Hashtbl.find_opt by_domain owner))) ;
+      if Platform.processes then (
+        SMTSolver.solver_pids_by_domain ()
+        |> List.iter (fun (owner, pid) ->
+          let m = rss (string_of_int pid) in
+          Hashtbl.replace by_domain owner
+            (m + Option.value ~default:0 (Hashtbl.find_opt by_domain owner)))
+      ) ;
       (* What the limit applies to: the memory charged to the cgroup that
          sets it, or else that of Kind 2 and its solvers *)
       let used =

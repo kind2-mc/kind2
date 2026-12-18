@@ -1,0 +1,8 @@
+; What Kind 2 needs of Unix on every platform where it starts processes
+
+(include_subdirs no)
+
+(library
+ (name kind2unix)
+ (wrapped false)
+ (libraries unix))

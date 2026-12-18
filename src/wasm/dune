@@ -1,0 +1,26 @@
+; Kind 2 in WebAssembly, compiled by wasm_of_ocaml: kind2.bc.wasm.js and
+; kind2.bc.wasm.assets/. It runs in a Web Worker or in Node, with cvc5 as a
+; library in the same program as its only solver: see
+; ../platform/wasm/solverProcess.ml for what it expects of the page.
+;
+;   dune build --profile wasm src/wasm/kind2.bc.wasm.js
+;
+; Built only in the profile wasm, with js_of_ocaml and wasm_of_ocaml.
+
+(include_subdirs no)
+
+(rule
+ (enabled_if (= %{profile} wasm))
+ (action
+  (copy ../kind2.ml kind2.ml)))
+
+(executable
+ (name kind2)
+ (modes wasm)
+ (enabled_if (= %{profile} wasm))
+ (modules kind2)
+ (libraries kind2dev kind2platform_wasm)
+ ; Effects in CPS run in every browser with WebAssembly GC; the default,
+ ; JSPI, needs a recent Chrome or Firefox
+ (wasm_of_ocaml
+  (flags (:standard --effects=cps))))
