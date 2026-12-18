@@ -9,6 +9,13 @@ systems; with the expansion it answers. The expansion must keep the meaning
 of the equality, which the satisfiable and unsatisfiable queries below check
 with each solver, and an equality over an index too wide to expand is
 translated as before.
+
+Kind 2 now also gives Bitwuzla the equalities between any such arrays expanded
+(see test_moxi_array_eq_expansion.py), and gives every solver the elements of
+such an array rather than the array in the path compression of k-induction.
+Without them Bitwuzla took 16 s on the 2-bit unsatisfiable case (#1948), for
+the k-induction to reach k = 12; with them every case takes under a second,
+which the limit below checks with a margin for parallel runs.
 """
 
 import shutil
@@ -57,6 +64,7 @@ def test_const_array_equality(tmp_path, solver, width, expected):
     path = tmp_path / "mem.moxi"
     path.write_text(model)
     stdout, stderr = run_kmoxi(
-        path, "--smt_solver", solver, "--enable", "BMC", "--enable", "IND"
+        path, "--smt_solver", solver, "--enable", "BMC", "--enable", "IND",
+        timeout=5,
     )
     assert query_answer(stdout) == expected, stdout + stderr

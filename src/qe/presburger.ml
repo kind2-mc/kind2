@@ -18,7 +18,7 @@
 
 open Poly
 
-(* Formula is not in linear integer arithmetic *)
+(* Formula is not a conjunction of literals in linear integer arithmetic *)
 exception Not_in_LIA
 
 (* Intermediate formula in the bottom-up conversion from term to
@@ -133,8 +133,8 @@ let unchain_EQ_to_iformula (c: Var.t -> Var.t -> int) (ifl: iformula list) : ifo
                        [EQ (add_two_polys c [] (negate_poly pl1) pl2)]) 
                     accum)
                    
-               | _ ->
-                 failwith "EQ can only work with list of polynomials"
+               (* Equivalence of formulas is not an atom *)
+               | _ -> raise Not_in_LIA
              )
            ) 
            (if1, Formula []) 
@@ -312,7 +312,12 @@ let unchain_GT_to_iformula (c: Var.t -> Var.t -> int) (ifl: iformula list) : ifo
 
 
 (* Convert an presburger formula which only contains AND and NOT at
-   the atom level into cformula. *)
+   the atom level into cformula.
+
+   The extraction of an active path keeps a formula the model does not
+   decide as it is, so the formula may have other Boolean operators. Raise
+   [Not_in_LIA] on these, as on terms that are not in linear integer
+   arithmetic, to have the caller switch to another method. *)
 let to_presburger (v: Var.t list) (gf: Term.t) : cformula =
 
   (* Comparison function to make variables to be eliminated smaller *)
@@ -364,13 +369,12 @@ let to_presburger (v: Var.t list) (gf: Term.t) : cformula =
 
                (* Fail on negations of other iformulas *)
 
-               | `NOT, [Formula _] ->
-                 failwith "NOT only take one argument, and can only appear in the atom level."
+               | `NOT, [Formula _] -> raise Not_in_LIA
 
                (* Fail on implication *)
 
                | `IMPLIES, _ ->
-                 failwith "Presburger atoms may not conatin Boolean operators."
+                 raise Not_in_LIA
 
                (* Fail on empty conjunction *)
                | `AND, [] ->
@@ -404,12 +408,12 @@ let to_presburger (v: Var.t list) (gf: Term.t) : cformula =
 
                (* Fail on disjunction *)
                | `OR, _ -> 
-                 failwith "Presburger atoms may not conatin Boolean operators."
+                 raise Not_in_LIA
 
 
                (* Fail on exclusive disjunction *)
                | `XOR, _ ->
-                 failwith "Presburger atoms may not conatin Boolean operators."
+                 raise Not_in_LIA
 
 
                (* Turn equation into iformula *)
@@ -419,12 +423,12 @@ let to_presburger (v: Var.t list) (gf: Term.t) : cformula =
 
                (* Fail on distinct *)
                | `DISTINCT, _ ->
-                 failwith "Presburger atoms may not conatin Boolean operators."
+                 raise Not_in_LIA
 
 
                (* Fail on if-then-else *)
                | `ITE, _ ->
-                 failwith "Presburger atoms may not conatin Boolean operators."
+                 raise Not_in_LIA
 
 
                (* Turn numeral into polynomial of constant *)

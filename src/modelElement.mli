@@ -120,7 +120,7 @@ val loc_core_to_print_data :
   'a InputSystem.t -> TransSys.t -> string -> float option -> loc_core -> core_print_data
 
 val attach_counterexample_to_print_data :
-  core_print_data -> (StateVar.t * Model.value list) list -> core_print_data
+  core_print_data -> Model.trace -> core_print_data
 
 val attach_property_to_print_data :
   core_print_data -> Property.t -> core_print_data

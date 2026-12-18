@@ -187,9 +187,15 @@ val max_array_elements : int
     an array is read whole instead, as a term: the solver gives it as a
     constant array with stores, which is kept in the canonical form of
     {!TermLib.canonical_array_value}. A value of another form is read
-    element by element. *)
+    element by element.
+
+    The model also has the values of [applications], which are applications
+    of function symbols to scalars, with a scalar value, or integer or real
+    divisions or remainders of two arguments. Those of the latter are left
+    out unless the divisor is zero. *)
 val get_var_values :
   ?array_limit:array_limit ->
+  ?applications:Term.t list ->
   t ->
   (LustreExpr.expr LustreExpr.bound_or_fixed list) StateVar.StateVarHashtbl.t ->
   Var.t list -> Model.t

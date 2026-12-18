@@ -560,6 +560,64 @@ let domain_size ty = match Type.node_of_type ty with
   | Type.UBV w | Type.BV w when w < 62 -> Some (1 lsl w)
   | _ -> None
 
+(* Most elements an array is expanded into (see [array_elements]): those of
+   an array with an index of 8 bits *)
+let max_expanded_elements = 256
+
+(* The elements of the value [x] of type [ty], with [leaf] giving the result
+   for a value of a type that is not expanded, and [select ty x i] the
+   element of [x], of the array type [ty], at the index [i]: [x] itself if
+   [ty] is not an array type whose index is Boolean or a bit-vector, or if
+   it has too many elements, and otherwise the elements of the element at
+   each index, in the order of the indices. At most [max_expanded_elements]
+   elements in all. *)
+let array_elements leaf select ty x =
+  let rec expand budget ty x =
+    let indices =
+      if Type.is_array ty then
+        let index_ty = Type.index_type_of_array ty in
+        match domain_size index_ty with
+        | Some n when n <= budget -> (
+          match index_values index_ty with
+          | Some indices -> Some (n, indices)
+          | None -> None
+        )
+        | _ -> None
+      else None
+    in
+    match indices with
+    | None -> [ leaf ty x ]
+    | Some (n, indices) ->
+      let elem_ty = Type.elem_type_of_array ty in
+      List.concat_map
+        (fun i -> expand (budget / n) elem_ty (select ty x i))
+        indices
+  in
+  expand max_expanded_elements ty x
+
+let is_expanded_array ty =
+  match array_elements (fun _ () -> ()) (fun _ () _ -> ()) ty () with
+  | [ _ ] -> false
+  | _ -> true
+
+(* The element of the array [a] of type [ty] at the index [i], the value of
+   [a] if it is a constant array. Built with the type [ty], since that of
+   [a] cannot be computed if [a] has bound variables *)
+let select_elem ty a i =
+  match Term.node_of_term a with
+  | Term.T.Node (s, [v])
+    when (match Symbol.node_of_symbol s with
+          | `CONST_ARRAY _ -> true
+          | _ -> false) -> v
+  | _ -> Term.mk_app (Symbol.mk_symbol (`SELECT ty)) [a; i]
+
+let elementwise_eq ty a b =
+  array_elements
+    (fun _ (a, b) -> Term.mk_eq [a; b])
+    (fun ty (a, b) i -> (select_elem ty a i, select_elem ty b i))
+    ty (a, b)
+  |> Term.mk_and
+
 let rec canonical_array_value ty t =
   let ty = solver_type ty in
   let index_ty = Type.index_type_of_array ty in

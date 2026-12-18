@@ -32,7 +32,7 @@ type prop_status =
   | PropInvariant of Certificate.t
 
   (* Property is false at some step *)
-  | PropFalse of (StateVar.t * Model.value list) list
+  | PropFalse of Model.trace
 
 type prop_bound =
   | From of int
@@ -127,7 +127,7 @@ let rec is_reported p =
 let copy t = { t with prop_status = t.prop_status }
 
 (* Return the length of the counterexample *)
-let length_of_cex = function 
+let length_of_cex { Model.trace_vars } = match trace_vars with
 
   (* Empty counterexample has length zero *)
   | [] -> 0
@@ -140,7 +140,7 @@ let pp_print_prop_status_pt ppf = function
   | PropUnknown -> Format.fprintf ppf "unknown"
   | PropKTrue k -> Format.fprintf ppf "true-for %d steps" k
   | PropInvariant (k, _) -> Format.fprintf ppf "invariant at %d" k
-  | PropFalse [] -> Format.fprintf ppf "false"
+  | PropFalse { Model.trace_vars = [] } -> Format.fprintf ppf "false"
   | PropFalse cex -> Format.fprintf ppf "false-at %d" (length_of_cex cex)
 
 

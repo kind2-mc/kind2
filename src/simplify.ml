@@ -1274,7 +1274,7 @@ let select simplify_term_node model fterm = function
       in
 
       (* Get assignment to variable *)
-      (try match Var.VarHashtbl.find model v with
+      (try match Var.VarHashtbl.find model.Model.vars v with
 
         (* Variable must evaluate to a lambda abstraction *)
         | Model.Lambda l ->
@@ -1736,7 +1736,26 @@ let divisible n = function
   | _ -> assert false
 
 
-let real_division args =
+(* The value of [app], a division by zero of a constant: the one the model
+   gives to it, or [default] if it gives none. Only the latter may disagree
+   with the solver, and sets [division_by_zero]. *)
+let value_of_division_by_zero model app constant_of_term default =
+  match Model.find_application model app with
+  | Some value -> constant_of_term value
+  | None ->
+    Domain.DLS.get division_by_zero := true ;
+    default
+
+
+(* The normal form of [app], the application of an uninterpreted function:
+   the one of the value the model gives to it, or an atom if it gives none *)
+let nf_of_application simplify_term_node model app =
+  match Model.find_application model app with
+  | Some value -> Term.eval_t simplify_term_node value
+  | None -> atom_of_term app
+
+
+let real_division model args =
 
   (* Evaluate to a polynomial if all arguments are constant *)
   if List.for_all is_constant args then
@@ -1755,9 +1774,11 @@ let real_division args =
           ((List.fold_left
               (fun a e ->
                  if Decimal.(e = zero) then
-                   (* raise (Failure "simplify_term: division by zero") *)
-                   Domain.DLS.get division_by_zero := true ;
-                 Decimal.(a / e))
+                   value_of_division_by_zero model
+                     (Term.mk_div [Term.mk_dec a; Term.mk_dec e])
+                     Term.decimal_of_term
+                     Decimal.(a / e)
+                 else Decimal.(a / e))
               h
               tl),
            [])
@@ -1775,7 +1796,7 @@ let real_division args =
         [Term.mk_div (List.map term_of_nf args)]])
 
 
-let integer_division args =
+let integer_division model args =
 
   (* Evaluate to a polynomial if all arguemnts constant *)
   if List.for_all is_constant args then
@@ -1792,10 +1813,11 @@ let integer_division args =
         Num
           ((List.fold_left
               (fun a e ->
-                 if Numeral.(e = zero) then (
-                   Domain.DLS.get division_by_zero := true ;
-                   Numeral.zero (* TODO: Compute a value consistent with the model *)
-                 )
+                 if Numeral.(e = zero) then
+                   value_of_division_by_zero model
+                     (Term.mk_intdiv [Term.mk_num a; Term.mk_num e])
+                     Term.numeral_of_term
+                     Numeral.zero
                  else Numeral.(a / e))
            h
            tl),
@@ -1811,15 +1833,17 @@ let integer_division args =
     Num (Numeral.zero, [Numeral.one, [Term.mk_intdiv (List.map term_of_nf args)]])
 
 
-let modulus = function
+let modulus model = function
 
   (* Evaluate to a polynomial if both arguments are constant *)
   | [Num (n, []); Num (m, [])] ->
-    if Numeral.(m = zero) then (
-      Domain.DLS.get division_by_zero := true ;
-      (* TODO: Compute a value consistent with the model, as for division *)
-      Num (Numeral.zero, [])
-    )
+    if Numeral.(m = zero) then
+      Num
+        (value_of_division_by_zero model
+           (Term.mk_mod (Term.mk_num n) (Term.mk_num m))
+           Term.numeral_of_term
+           Numeral.zero,
+         [])
     else Num (Numeral.(n mod m), [])
 
   (* Non-constant polynomial arguments *)
@@ -1999,7 +2023,7 @@ let rec simplify_term_node ?(split_eq=false) default_of_var uf_defs model fterm 
 
     | Term.T.Var v -> 
 
-      (match Var.VarHashtbl.find model v with
+      (match Var.VarHashtbl.find model.Model.vars v with
         
         (* Free variable with assignment in model *)
         | Model.Term v' ->
@@ -2101,7 +2125,10 @@ let rec simplify_term_node ?(split_eq=false) default_of_var uf_defs model fterm 
                term')
 
           (* Uninterpreted constant *)
-          | `UF u -> atom_of_term (Term.mk_uf u [])
+          | `UF u ->
+            nf_of_application
+              (simplify_term_node default_of_var uf_defs model)
+              model (Term.mk_uf u [])
 
           (* Fail in remaining cases, which are not constants *)
           | _ -> assert false 
@@ -2165,7 +2192,9 @@ let rec simplify_term_node ?(split_eq=false) default_of_var uf_defs model fterm 
           (* Normal form for an uninterpreted function *)
           | `UF u ->
 
-            atom_of_term (Term.mk_uf u (List.map term_of_nf args))
+            nf_of_application
+              (simplify_term_node default_of_var uf_defs model)
+              model (Term.mk_uf u (List.map term_of_nf args))
 
 
           (* Boolean negation *)
@@ -2294,13 +2323,13 @@ let rec simplify_term_node ?(split_eq=false) default_of_var uf_defs model fterm 
           | `TIMES -> times args
 
           (* Real division is a monomial with polynomial subterms *)
-          | `DIV -> real_division args
+          | `DIV -> real_division model args
 
           (* Integer division is a monomial with polynomial subterms *)
-          | `INTDIV -> integer_division args
+          | `INTDIV -> integer_division model args
 
           (* Modulus is a monomial with polynomial subterms *)
-          | `MOD -> modulus args
+          | `MOD -> modulus model args
 
           (* Absolute value is a monomial with polynomial subterms *)
           | `ABS -> absolute_value args
@@ -2988,13 +3017,13 @@ let rec remove_ite' fterm args =
         | `TIMES -> ite_arith times args
 
         (* Real division is a monomial with polynomial subterms *)
-        | `DIV -> real_division args (* |> const_nf "DIV" *)
+        | `DIV -> real_division (Model.create 0) args (* |> const_nf "DIV" *)
 
         (* Integer division is a monomial with polynomial subterms *)
-        | `INTDIV -> integer_division args (* |> const_nf "INTDIV" *)
+        | `INTDIV -> integer_division (Model.create 0) args (* |> const_nf "INTDIV" *)
 
         (* Modulus is a monomial with polynomial subterms *)
-        | `MOD -> modulus args (* |> const_nf "MOD" *)
+        | `MOD -> modulus (Model.create 0) args (* |> const_nf "MOD" *)
 
         (* Absolute value is a monomial with polynomial subterms *)
         | `ABS -> absolute_value args (* |> const_nf "ABS" *)
@@ -3129,7 +3158,7 @@ let rec remove_ite' fterm args =
         | `UF u -> atom_of_term (Term.mk_uf u (List.map term_of_nf args))
 
         (* Selec from an array *)
-        | `SELECT _ -> select remove_ite' (Var.VarHashtbl.create 0) fterm args
+        | `SELECT _ -> select remove_ite' (Model.create 0) fterm args
 
         | `CONST_ARRAY ty_array -> const_array ty_array args
 
@@ -3174,9 +3203,9 @@ let simplify_term_model ?(split_eq=false) ?default_of_var uf_defs model term =
       | Model.Term t when Term.is_free_var t ->
         let v' = Term.free_var_of_term t in
         if Var.equal_vars v v' then
-          Var.VarHashtbl.remove model v
+          Var.VarHashtbl.remove model.Model.vars v
       | _ -> ()
-    ) model;
+    ) model.Model.vars;
   
   (* Convert returned default value to a polynomial *)
   let default_of_var' = match default_of_var with

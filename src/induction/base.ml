@@ -79,6 +79,7 @@ let rec split trans solver k to_split actlit congruence congruence_holds =
     let model =
       SMTSolver.get_var_values
         ~array_limit:(`Omit SMTSolver.max_array_elements)
+        ~applications:(TransSys.applications_of_bounds trans Numeral.zero k)
         solver
         (TransSys.get_state_var_bounds trans)
         (TransSys.vars_of_bounds trans Numeral.zero k)
@@ -334,7 +335,7 @@ let rec next (input_sys, aparam, trans, solver, k, unknowns, skip) =
           List.iter
             ( fun (s,_) ->
               KEvent.prop_status
-                (Property.PropFalse (Model.path_to_list cex))
+                (Property.PropFalse (Model.trace_of_path cex))
                 input_sys
                 aparam
                 trans

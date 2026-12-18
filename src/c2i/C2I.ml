@@ -265,11 +265,11 @@ let offset_of = Var.offset_of_state_var_instance
 let set_offset = Var.set_offset_of_state_var_instance
 (* Returns true iff a variable is a constant. *)
 let is_const = Var.is_const_state_var
-(* Creates a _non randomized_ variable hash table. They need to be
+(* Creates a model with _non randomized_ hash tables. They need to be
    deterministic for equality of models. *)
-let mk_vht = VHT.create (* ~random:false *)
-(* Adds a binding to a variable hash table. *)
-let vht_add = VHT.add
+let mk_vht = Model.create
+(* Adds a binding of a variable to a model. *)
+let vht_add model = VHT.add model.Model.vars
 
 (* Iterates over a model M for variables at 0 and possibly at 1.
    Returns two models (hashtables): one containing the bindings for the
@@ -283,7 +283,7 @@ let model_split n model =
   let m0, m1 = mk_vht n, mk_vht n in
   (* Time for side-effects. Would be better to iterate backwards so that
      insertion is O(1), but I don't know how to do that. *)
-  model
+  model.Model.vars
   |> VHT.iter (fun var va1 ->
     if is_const var then (
       vht_add m0 var va1 ;
@@ -306,9 +306,9 @@ exception Not_equal
 (* Checks if two models are equal. *)
 let model_equal m1 m2 =
   try
-    m1 |> VHT.iter (fun var va1 ->
+    m1.Model.vars |> VHT.iter (fun var va1 ->
       try
-        if (VHT.find m2 var) == va1 then () else raise Not_equal
+        if (VHT.find m2.Model.vars var) == va1 then () else raise Not_equal
       with Not_found -> raise Not_equal
         (* Format.printf "m1 = @[<hv>%a@]@." Model.pp_print_model m1 ;
         Format.printf "m2 = @[<hv>%a@]@." Model.pp_print_model m2 ;

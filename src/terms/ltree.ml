@@ -141,6 +141,8 @@ sig
 
   val node_of_t : t -> t_node
 
+  val has_bound_vars : t -> bool
+
   val node_of_lambda : lambda -> lambda_node
 
   val sorts_of_lambda : lambda -> sort list
@@ -301,10 +303,15 @@ struct
   module Hlambda = H.Make (Lambda_node)
 
   (* Hashcons table for lambda abstractions *)
-  let hl = Hlambda.create 251
+  (* Private to the domain using it, like the table for terms below *)
+  let hl_key =
+    Domain.DLS.new_key ~split_from_parent:Hlambda.copy
+      (fun () -> Hlambda.create 251)
+
+  let hl () = Domain.DLS.get hl_key
 
   (* Unsafe constructor for hashconsed lambda abstraction *)
-  let hl_lambda s t = Hlambda.hashcons hl (L (s, t)) ()
+  let hl_lambda s t = Hlambda.hashcons (hl ()) (L (s, t)) ()
 
   (* Hashconsed terms *)
   module T_node = 
@@ -1767,6 +1774,8 @@ struct
 
   (* Return the node of a hashconsed term *)
   let node_of_t { Hashcons.node = n } = n
+
+  let has_bound_vars { Hashcons.prop = { bound_vars } } = bound_vars <> []
 
   (* Return the sorts of a hashconsed lambda abstraction *)
   let sorts_of_lambda { Hashcons.node = L (v, _) } = v

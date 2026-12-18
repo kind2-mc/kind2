@@ -281,7 +281,12 @@ let split (input_sys, analysis, trans) solver k to_split actlits =
            evaluated where they can be, and the counterexample is only
            printed *)
         Some (SMTSolver.get_var_values
-          ~array_limit:(`Omit SMTSolver.max_array_elements) solver svi
+          ~array_limit:(`Omit SMTSolver.max_array_elements)
+          ~applications:(
+            if Flags.BmcKind.ind_print_cex () then
+              TransSys.applications_of_bounds trans Numeral.zero k
+            else [])
+          solver svi
           (TransSys.vars_of_bounds trans Numeral.zero k))
       else if Flags.BmcKind.compress () then
         try
@@ -383,10 +388,10 @@ let split (input_sys, analysis, trans) solver k to_split actlits =
           if compress || print_cex then
             Model.path_from_model
               (TransSys.state_vars trans) model k
-          else StateVar.StateVarHashtbl.create 0
+          else Model.create_path 0
         in
         let cex =
-          if print_cex then Model.path_to_list path else []
+          if print_cex then Model.trace_of_path path else Model.empty_trace
         in
       
         (* Attempting to compress path. *)

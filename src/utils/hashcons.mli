@@ -1,81 +1,72 @@
-(**************************************************************************)
-(*                                                                        *)
-(*  Copyright (C) Jean-Christophe Filliatre                               *)
-(*                                                                        *)
-(*  This software is free software; you can redistribute it and/or        *)
-(*  modify it under the terms of the GNU Library General Public           *)
-(*  License version 2.1, with the special exception on linking            *)
-(*  described in file LICENSE.                                            *)
-(*                                                                        *)
-(*  This software is distributed in the hope that it will be useful,      *)
-(*  but WITHOUT ANY WARRANTY; without even the implied warranty of        *)
-(*  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.                  *)
-(*                                                                        *)
-(**************************************************************************)
+(* This file is part of the Kind 2 model checker.
 
-(** Hash tables for hash consing
+   Copyright (c) 2026 by the Board of Trustees of the University of Iowa
 
-    Hash consed values are of the following type [hash_consed]. The
-    field [tag] contains a unique integer (for values hash consed with
-    the same table). The field [hkey] contains the hash key of the
-    value (without modulo) for possible use in other hash tables (and
-    internally when hash consing tables are resized). The field [node]
-    contains the value itself. The field [prop] contains properties of
-    some type associated with the hashconsed value.
+   Licensed under the Apache License, Version 2.0 (the "License"); you
+   may not use this file except in compliance with the License.  You
+   may obtain a copy of the License at
 
-    Hash consing tables use weak pointers ({!HashconsWeak}). A weak table
-    reclaims what it holds, but hands a new tag to a value it collected
-    and had to build again, so the sets and maps the engines search with
-    are ordered by the collector.
+   http://www.apache.org/licenses/LICENSE-2.0 
 
-    @author Jean-Christophe Filliatre, Christoph Sticksel
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+   implied. See the License for the specific language governing
+   permissions and limitations under the License. 
+
 *)
 
+(** Hash-consing: one shared, physically unique value per structure
+
+    A hash-consing table hands out a single representative for every
+    structurally distinct value it is given, so that equality of
+    representatives is a comparison of their tags, and their hash is
+    read from a field.
+
+    Tables hold their values weakly, in a weak set of the standard
+    library ([Weak.Make]). A value that nothing else refers to is
+    reclaimed by the garbage collector, and gets a new tag if it is
+    built again later. Sets and maps ordered by tag can therefore be
+    ordered differently depending on when the collector runs.
+
+    A table is not protected against concurrent use and must stay
+    within one domain. Tags are drawn from a counter that is private to
+    each domain, so a tag identifies a value only within the tables of
+    the domain that built it: a value received from another domain has
+    to be imported into the tables of the receiver before use.
+
+    The interface (the record, [HashedType], [Make]) follows the one
+    of J.-C. Filliâtre's hash-consing library, extended with a property
+    field.
+*)
+
+(** A hash-consed value
+
+    - [hkey] is the hash of [node], non-negative, not reduced modulo a
+      table size, so it can be reused as a hash in other tables;
+    - [tag] is unique among the values built by one domain;
+    - [node] is the value that was hash-consed;
+    - [prop] is a property attached to the value when it was first
+      built. It takes no part in equality or hashing. *)
 type ('a, 'b) hash_consed = private { 
   hkey : int;
   tag : int;
   node : 'a;
   prop : 'b }
 
+(** Total order by tag *)
 val compare : ('a, 'b) hash_consed -> ('a, 'b) hash_consed -> int
+
+(** Equality of tags *)
 val equal : ('a, 'b) hash_consed -> ('a, 'b) hash_consed -> bool
+
+(** The stored hash, [hkey] *)
 val hash : ('a, 'b) hash_consed -> int
 
-(** {1 Generic part, using ocaml generic equality and hash function} *)
-
-type ('a, 'b) t
-
-(** [create n] creates an empty table of initial size [n]. The table
-      will grow as needed. *)
-val create : int -> ('a, 'b) t
-  
-(** Removes all elements from the table. *)
-val clear : ('a, 'b) t -> unit
-
-(** A table holding what the given one holds, sharing its values. *)
-val copy : ('a, 'b) t -> ('a, 'b) t
-
-(** [hashcons t n] hash-cons the value [n] using table [t] i.e. returns
-    any existing value in [t] equal to [n], if any; otherwise, allocates
-    a new one hash-consed value of node [n] and returns it. 
-    As a consequence the returned value is physically equal to
-    any equal value already hash-consed using table [t]. *)
-val hashcons : ('a, 'b) t -> 'a -> 'b -> ('a, 'b) hash_consed
-
-(** [iter f t] iterates [f] over all elements of [t]. *)
-val iter : (('a, 'b) hash_consed -> unit) -> ('a, 'b) t -> unit
-
-(** [fold f t a] computes (f xN ... (f x2 (f x1 a))...), where x1
-    ... xN are the elements of t. *)
-val fold : (('a, 'b) hash_consed -> 'c -> 'c) -> ('a, 'b) t -> 'c -> 'c
-
-(** Return statistics on the table.  The numbers are, in order:
-    table length, number of entries, sum of bucket lengths,
-    smallest bucket length, median bucket length, biggest bucket length. *)
-val stats : ('a, 'b) t -> int * int * int * int * int * int
-
-(** {1 Functorial interface} *) 
-
+(** Input of {!Make}: the values to hash-cons, with the equality and
+    the hash function to identify them by, and the type of the
+    property stored alongside each value. [hash] may return negative
+    numbers. *)
 module type HashedType =
   sig
     type t
@@ -84,22 +75,62 @@ module type HashedType =
     val hash : t -> int
   end
 
+(** Output of {!Make} *)
 module type S =
   sig
+
+    (** Values to hash-cons *)
     type key
+
+    (** Property stored with each value *)
     type prop
+
+    (** Hash-consing table *)
     type t
+
+    (** [create n] is an empty table with room for about [n] values. It
+        grows as needed. *)
     val create : int -> t
+
+    (** Empty the table *)
     val clear : t -> unit
+
+    (** A new table holding the same hash-consed values as the given
+        one. Values are shared, not duplicated, and keep their tags;
+        the tables evolve independently afterwards. This is how a newly
+        spawned domain gets its own tables. *)
     val copy : t -> t
+
+    (** [hashcons t n p] is the representative of [n] in [t]. If [t]
+        holds a value whose node is equal to [n], that value is
+        returned and [p] is ignored. Otherwise a new value with node
+        [n], property [p] and a fresh tag is added to [t] and
+        returned. *)
     val hashcons : t -> key -> prop -> (key, prop) hash_consed
+
+    (** [find t n] is the representative of [n] in [t] if there is
+        one, and raises [Not_found] otherwise. The table is not
+        modified. *)
     val find : t -> key -> (key, prop) hash_consed
+
+    (** Apply a function to every value in the table, in unspecified
+        order *)
     val iter : ((key, prop) hash_consed -> unit) -> t -> unit
+
+    (** Fold a function over every value in the table, in unspecified
+        order *)
     val fold : ((key, prop) hash_consed -> 'a -> 'a) -> t -> 'a -> 'a
+
+    (** Statistics of the underlying weak set, as [Weak.S.stats]
+        returns them: number of buckets, number of live values, total
+        bucket capacity, and smallest, median and largest bucket
+        capacity. *)
     val stats : t -> int * int * int * int * int * int
+
   end
 
-module Make(H : HashedType) : (S with type key = H.t and type prop = H.prop)
+(** Hash-consing tables for the given type of values *)
+module Make (H : HashedType) : (S with type key = H.t and type prop = H.prop)
 
 (* 
    Local Variables:

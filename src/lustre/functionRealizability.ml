@@ -170,7 +170,8 @@ let check_properties analyze in_sys param sys =
   |> List.fold_left (fun acc { Property.prop_status } ->
     match acc, prop_status with
     | None, _ -> None
-    | Some cexs, Property.PropFalse cex -> Some (cex :: cexs)
+    | Some cexs, Property.PropFalse cex ->
+      Some (cex.Model.trace_vars :: cexs)
     | Some cexs, Property.PropInvariant _ -> Some cexs
     | Some _, _ -> None)
     (Some [])
@@ -186,7 +187,7 @@ let term_of_value = function
 
 (* Evaluate a closed term to a constant *)
 let eval t =
-  Eval.eval_term [] (Var.VarHashtbl.create 0) t |> Eval.term_of_value
+  Eval.eval_term [] (Model.create 0) t |> Eval.term_of_value
 
 (* A trace with its length, which a function without inputs needs *)
 type sized_trace = int * trace

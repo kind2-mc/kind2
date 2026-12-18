@@ -93,16 +93,20 @@ val sbv_mult : t -> t -> t
 (** Function that multiplies two unsigned bitvectors *)
 val ubv_mult : t -> t -> t
 
-(** Function that divides two signed bitvectors *)
+(** Function that divides two signed bitvectors; as in SMT-LIB, the division
+    by zero is one if the dividend is negative, and minus one otherwise *)
 val sbv_div : t -> t -> t
 
-(** Function that divides two unsigned bitvectors *)
+(** Function that divides two unsigned bitvectors; as in SMT-LIB, all the
+    bits of the division by zero are ones *)
 val ubv_div : t -> t -> t
 
-(** Function that finds remainder of two signed bitvectors *)
+(** Function that finds remainder of two signed bitvectors; the remainder by
+    zero is the dividend *)
 val sbv_rem : t -> t -> t
 
-(** Function that finds remainder of two unsigned bitvectors *)
+(** Function that finds remainder of two unsigned bitvectors; the remainder
+    by zero is the dividend *)
 val ubv_rem : t -> t -> t
 
 (** Remainder of two signed bitvectors with the sign of the divisor

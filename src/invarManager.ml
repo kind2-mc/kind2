@@ -90,7 +90,7 @@ let finite_counterexample input_sys aparam trans_sys p cex =
     with
     | exception (Failure _ | Invalid_argument _ | Not_found) -> None
     | sys ->
-      let k = match cex with (_, values) :: _ -> List.length values - 1 | [] -> 0 in
+      let k = max 0 (Property.length_of_cex cex - 1) in
       let state_vars = StateVar.StateVarSet.of_list (TransSys.state_vars sys) in
       let var_at sv i = Term.mk_var (Var.mk_state_var_instance sv (Numeral.of_int i)) in
       match
@@ -109,7 +109,7 @@ let finite_counterexample input_sys aparam trans_sys p cex =
               (Numeral.of_int i)
             |> SMTSolver.assert_term solver
           done ;
-          cex |> List.iter (fun (sv, values) ->
+          cex.Model.trace_vars |> List.iter (fun (sv, values) ->
             if (StateVar.is_input sv || StateVar.is_const sv)
             && StateVar.StateVarSet.mem sv state_vars then
               values |> List.iteri (fun i value ->
@@ -126,13 +126,15 @@ let finite_counterexample input_sys aparam trans_sys p cex =
             let model =
               SMTSolver.get_var_values
                 ~array_limit:(`Omit SMTSolver.max_array_elements)
+                ~applications:
+                  (TransSys.applications_of_bounds sys Numeral.zero k')
                 solver
                 (TransSys.get_state_var_bounds sys)
                 (TransSys.vars_of_bounds sys Numeral.zero k')
             in
             Some
               (Model.path_from_model (TransSys.state_vars sys) model k'
-               |> Model.path_to_list)
+               |> Model.trace_of_path)
         with
         | SMTSolver.Timeout | SMTSolver.Unknown | SMTSolver.Killed
         | SMTSolver.Died _ | Failure _ | Invalid_argument _ | Not_found
