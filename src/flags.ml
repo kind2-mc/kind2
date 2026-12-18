@@ -4579,12 +4579,14 @@ let parse_argv ?(profile = kind2_profile) () =
   MCS.finalize_mcs_elements ();
 
   (* Certificates and proofs are checked by solvers and tools started as
-     processes, which cannot be started in WebAssembly: there, trying
-     would end the run in a way that cannot be caught *)
-  if (Certif.certif () || Certif.proof ()) && not Platform.processes then (
+     processes, and those of slicing by running Kind 2 again: none can be
+     started in WebAssembly, where trying would end the run in a way that
+     cannot be caught *)
+  if (Certif.certif () || Certif.proof () || Certif.certif_slicing ())
+     && not Platform.processes then (
     let msg =
-      "Certificates and proofs (--certif, --proof) need to start \
-       processes, which Kind 2 cannot do here."
+      "Certificates and proofs (--certif, --proof, --certif_slicing) need \
+       to start processes, which Kind 2 cannot do here."
     in
     if !Global.profile.raise_usage_errors then raise (UsageError msg)
     else (Log.log L_fatal "%s" msg ; raise Error)
