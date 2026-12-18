@@ -238,6 +238,11 @@ sig
   (** Return the node of a hashconsed term *)
   val node_of_t : t -> t_node
 
+  (** Whether the term has bound variables that it does not bind itself,
+      which have no sort: the variables of a let binding or a quantifier
+      around it *)
+  val has_bound_vars : t -> bool
+
   (** Return the node of a hashconsed lamda abstraction *)
   val node_of_lambda : lambda -> lambda_node
 
