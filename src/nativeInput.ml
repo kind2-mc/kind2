@@ -909,7 +909,7 @@ let cache_file_prefix () = Flags.output_dir () ^ "/invariants"
 
 let cache_file_of_scope scope =
   cache_file_prefix () ^ "." ^ sanitize_for_filename (String.concat "." scope)
-  ^ ".txt"
+  ^ ".inv"
 
 let scope_atom scope = sanitize_for_filename (String.concat "." scope)
 

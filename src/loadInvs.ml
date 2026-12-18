@@ -412,21 +412,6 @@ let read_cache_file path =
     close_in ic ;
     r
 
-(* Other nodes' cache files, for finding the cache of a renamed node. *)
-let sibling_cache_files ~except =
-  let prefix = NativeInput.cache_file_prefix () in
-  let dir = Filename.dirname prefix in
-  let base = Filename.basename prefix ^ "." in
-  match Sys.readdir dir with
-  | exception Sys_error _ -> []
-  | names ->
-    Array.to_list names
-    |> List.filter (fun f ->
-        has_prefix base f && has_suffix ".txt" f
-        && f <> Filename.basename except)
-    |> List.sort compare
-    |> List.map (Filename.concat dir)
-
 let label i = function
   | HS.Atom a ->
       Printf.sprintf "atom[%d](%s)" i (str a)
@@ -692,7 +677,7 @@ let sibling_cache_files ~except =
   | names ->
     Array.to_list names
     |> List.filter (fun f ->
-        has_prefix base f && has_suffix ".txt" f
+        has_prefix base f && has_suffix ".inv" f
         && f <> Filename.basename except)
     |> List.sort compare
     |> List.map (Filename.concat dir)
