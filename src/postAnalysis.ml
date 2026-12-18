@@ -931,13 +931,22 @@ let dedupe_by_key items =
     items
   |> List.rev
 
-let analysis_text ~abstract ~system ~invs =
+let analysis_kind = function
+  | Analysis.ContractCheck _ -> "contract-check"
+  | Analysis.First _ -> "first"
+  | Analysis.Refinement _ -> "refinement"
+  | _ -> "other"
+
+let analysis_text ~kind ~abstract ~system ~invs =
   String.concat "\n"
     ( [ "(analysis";
+        "(kind " ^ kind ^ ")";
         "(abstract" ^ String.concat "" (List.map (fun a -> " " ^ a) abstract) ^ ")";
         system ]
       @ invs
       @ [ ")" ] )
+
+  
 
 module RunCacheInvs : PostAnalysis = struct
   let name = "cacheinvs"
@@ -971,18 +980,19 @@ module RunCacheInvs : PostAnalysis = struct
         mk_dir (Flags.output_dir ()) ;
         let variants =
           past
-          |> List.map (fun r -> (LoadInvs.abstraction_key r.Analysis.param, r))
+          |> List.map (fun r ->
+              ((analysis_kind r.Analysis.param, LoadInvs.abstraction_key r.Analysis.param), r))
           |> dedupe_by_key
         in
         let written, failed =
           List.fold_left
-            (fun (ok, bad) (abstract, r) ->
+            (fun (ok, bad) ((kind, abstract), r) ->
                try
                  let sys = r.Analysis.sys in
                  let _, invs =
                    CertifChecker.minimize_invariants sys None None in
                  let text =
-                   analysis_text ~abstract
+                   analysis_text ~kind ~abstract
                      ~system:(NativeInput.structural_form sys)
                      ~invs:(List.map inv_line invs)
                  in

@@ -631,34 +631,104 @@ let abstraction_key param =
     info.Analysis.abstraction_map []
   |> List.sort_uniq compare
 
+let analyses_of sexps =
+  let split rest =
+    let abstract =
+      match List.find_opt (head_is "abstract") rest with
+      | Some (HS.List (_ :: names)) ->
+        List.filter_map (function HS.Atom a -> Some (str a) | _ -> None) names
+      | _ -> []
+    in
+    let kind =
+      match List.find_opt (head_is "kind") rest with
+      | Some (HS.List [_; HS.Atom k]) -> str k
+      | _ -> ""
+    in
+    (kind, List.sort_uniq compare abstract,
+     List.filter
+       (fun e -> not (head_is "abstract" e) && not (head_is "kind" e)) rest)
+  in
+  match
+    List.filter_map
+      (function
+        | HS.List (HS.Atom h :: rest) when str h = "analysis" -> Some rest
+        | _ -> None)
+      sexps
+  with
+  | [] -> if sexps = [] then [] else [ ("", [], sexps) ]
+  | l -> List.map split l
+
+let choose_analysis ~classify ~kind current analyses =
+  List.mapi
+    (fun i (k, abs, entries) ->
+       let plan = classify entries in
+       let kind_penalty = if k = "" || k = kind then 0 else 1 in
+       ((rank plan, kind_penalty, distance abs current, i),
+        (i, k, abs, entries, plan)))
+    analyses
+  |> List.sort (fun (a, _) (b, _) -> compare a b)
+  |> function (_, best) :: _ -> Some best | [] -> None
+
+let analysis_kind = function
+  | Analysis.ContractCheck _ -> "contract-check"
+  | Analysis.First _ -> "first"
+  | Analysis.Refinement _ -> "refinement"
+  | _ -> "other"
+
+let has_prefix p s =
+  String.length s >= String.length p && String.sub s 0 (String.length p) = p
+
+let has_suffix x s =
+  let ls = String.length s and lx = String.length x in
+  ls >= lx && String.sub s (ls - lx) lx = x
+
+(* Other nodes' cache files, for finding the cache of a renamed node. *)
+let sibling_cache_files ~except =
+  let prefix = NativeInput.cache_file_prefix () in
+  let dir = Filename.dirname prefix in
+  let base = Filename.basename prefix ^ "." in
+  match Sys.readdir dir with
+  | exception Sys_error _ -> []
+  | names ->
+    Array.to_list names
+    |> List.filter (fun f ->
+        has_prefix base f && has_suffix ".txt" f
+        && f <> Filename.basename except)
+    |> List.sort compare
+    |> List.map (Filename.concat dir)
 
 let load_cached_invariants sys param =
   let own = NativeInput.cache_file_of_scope (TSys.scope_of_trans_sys sys) in
   let current = abstraction_key param in
+  let kind = analysis_kind param in
   if Sys.file_exists own then (
     match read_cache_file own with
     | None ->
       KEvent.log L_note "Cache: could not read %s." own ;
       sys
     | Some sexps -> (
-      match choose_analysis ~classify:(classify_cache sys) current
-              (analyses_of sexps) with
+      match
+        choose_analysis ~classify:(classify_cache sys) ~kind current
+          (analyses_of sexps)
+      with
       | None ->
         KEvent.log L_note "Cache: %s holds no analyses." own ;
         sys
-      | Some (i, abs, entries, plan) ->
+      | Some (i, k, abs, entries, plan) ->
         KEvent.log L_note
-          "Cache: using recorded analysis %d (abstracted: %s)%s." (i + 1)
+          "Cache: using recorded analysis %d (%s, abstracted: %s)%s." (i + 1)
+          (if k = "" then "kind unknown" else k)
           (show_scopes abs)
           ( if distance abs current = 0 then ""
-            else Format.sprintf "; this analysis abstracts %s" (show_scopes current) ) ;
+            else
+              Format.sprintf "; this analysis abstracts %s" (show_scopes current) ) ;
         install_cached sys entries plan))
   else
     (* No file under this node's name: it may have been renamed. Accept only
        an exact structural match, in any recorded analysis of another file. *)
     let rec first_exact = function
       | [] -> None
-      | (_, entries) :: more -> (
+      | (_, _, entries) :: more -> (
         match classify_cache sys entries with
         | Exact _ as plan -> Some (entries, plan)
         | Approx _ | Unrelated -> first_exact more)
