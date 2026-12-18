@@ -729,8 +729,8 @@ let rec apply_type_subst_in_expr
     ADTTerm (pos, ty_args, ctor, List.map (apply_type_subst_in_expr sigma) args)
   | ADTTester (pos, e, c) -> ADTTester (pos, apply_type_subst_in_expr sigma e, c)
   | Ident _
-  | Last _
-  | AbstractSymConst _ -> expr
+  | Last _ -> expr
+  | AbstractSymConst (pos, ty) -> AbstractSymConst (pos, apply_type_subst_in_type sigma ty)
   | ModeRef _  -> expr
   | FieldProject (pos, e, idx, pk) -> FieldProject (pos, apply_type_subst_in_expr sigma e, idx, pk)
   | Const (_, _) as e -> e

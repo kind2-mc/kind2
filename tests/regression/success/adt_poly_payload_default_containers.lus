@@ -1,0 +1,14 @@
+datatype IL = INil | ICons(h: int, t: IL);
+datatype P<T> = A(a: T) | B(b: T, c: int);
+
+function F<T>(x: T) returns (y: P<T>);
+let
+  y = B(x, 0);
+tel
+
+node main(a: int^2; s: set<int>; m: map<int, int>; l: IL; z: P<int^2>) returns (ok: bool);
+let
+  ok = B?(F(a)) and F(s) = B(s, 0) and F(m) = B(m, 0) and F(l) = B(l, 0)
+    and (B?(z) and then (z.b = a and z.c = 0) => F(a) = z);
+  check ok;
+tel

@@ -1,0 +1,12 @@
+datatype O<T> = N | S(a: T, b: [T, int]);
+
+function F<T>(x: T) returns (y: O<T>);
+let
+  y = N@<T>;
+tel
+
+node main(x: int) returns (ok: bool);
+let
+  ok = N?(F(x)) and F(x) = N@<int>;
+  check ok;
+tel

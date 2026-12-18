@@ -4203,9 +4203,12 @@ and normalize_expr ?guard info (node_id : NI.t option) map =
     let ne, gids, warnings = normalize_expr ?guard info node_id map e in
     A.ADTTester (pos, ne, c), gids, warnings
   | A.Match _ -> assert false
-  | A.AbstractSymConst _ as e ->
-    (* Pass through to the compiler, which handles it in compile_ast_expr. *)
-    e, empty (), []
+  (* A placeholder of an instantiated type takes the type's Lustre-level default,
+     which canonical-form constraints on ADT values compare against *)
+  | A.AbstractSymConst (pos, ty) as e ->
+    (match LDAT.default_value info.context info.adt_map pos ty with
+    | A.AbstractSymConst _ -> e, empty (), []
+    | default -> normalize_expr ?guard info node_id map default)
   in
   fun expr ->
     match List.assq_opt expr !shared_index_free_calls with

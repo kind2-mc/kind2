@@ -1,0 +1,15 @@
+datatype Option<T> = None | Some(value: T);
+
+contract C<T>(x: T) returns (y: Option<T>);
+let
+  guarantee y = None@<T>;
+tel
+
+node imported F(x: int) returns (y: Option<int>);
+(*@contract import C@<int>(x) returns (y); *)
+
+node main(x: int) returns (ok: bool);
+let
+  ok = None?(F(x));
+  check ok;
+tel
