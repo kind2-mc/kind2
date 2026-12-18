@@ -45,6 +45,15 @@ let fresh_id () =
 
 let in_fiber () = !current <> 0
 
+(* The fiber whose domain a fiber runs in, for those that are not their
+   own: the threads of a domain *)
+let owners : (int, int) Hashtbl.t = Hashtbl.create 8
+
+(* The domain of the running fiber: the fiber of the domain whose
+   domain-local storage it sees, 0 for the main program *)
+let owner () =
+  Option.value ~default:!current (Hashtbl.find_opt owners !current)
+
 (* Fibers ready to resume, in order *)
 let ready : (int * (unit -> unit)) Queue.t = Queue.create ()
 
@@ -77,13 +86,16 @@ let share () =
   if not (in_fiber ()) || Unix.gettimeofday () -. !resumed >= quantum then
     yield ()
 
-(* Run [f] as fiber [id], from the next yield of the main program. [f]
-   catches its own exceptions. *)
-let start id f =
+(* Run [f] as fiber [id], from the next yield of the main program, in the
+   domain of fiber [owner], its own by default. [f] catches its own
+   exceptions. *)
+let start ?owner id f =
+  Option.iter (Hashtbl.replace owners id) owner ;
+  let finish () = Hashtbl.remove owners id in
   let run () =
     Effect.Deep.match_with f ()
-      { Effect.Deep.retc = (fun () -> ()) ;
-        exnc = raise ;
+      { Effect.Deep.retc = finish ;
+        exnc = (fun e -> finish () ; raise e) ;
         effc =
           (fun (type a) (eff : a Effect.t) ->
             match eff with

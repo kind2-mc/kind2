@@ -147,6 +147,11 @@ let run p =
     (* "unknown (TIMEOUT)" is two answers to Kind 2: "unknown", as the
        binary prints without a time limit *)
     (if String.starts_with ~prefix:"unknown (" answer then "unknown\n"
+     (* The binary ends what it prints with a newline. Without one, the
+        lexer would read the end of the answer as the end of the output,
+        and then for good: as from a solver that has exited *)
+     else if answer <> "" && not (String.ends_with ~suffix:"\n" answer)
+     then answer ^ "\n"
      else answer) ;
   p.read <- 0
 
@@ -196,12 +201,14 @@ let send p command =
 
 (* A command sent without reading its answer is run, and what is left
    unread is dropped, so that it is not taken for the answer to the next
-   command. Then the other engines run after a check, as they would run in
+   command: both what [refill] has not handed out yet and what the lexer
+   has taken but not read. Then the other engines run after a check, as they would run in
    parallel, if this one has run for a while (Fibers.share). *)
 let answered p command =
   if p.state = Running then (
     if Buffer.length p.pending > 0 then run p ;
     p.read <- String.length p.answer ;
+    Lexing.flush_input p.lexbuf ;
     if Fibers.in_fiber () && String.starts_with ~prefix:"(check-sat" command
     then Fibers.share ())
 

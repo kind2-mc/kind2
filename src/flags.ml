@@ -4577,7 +4577,19 @@ let parse_argv ?(profile = kind2_profile) () =
 
   IVC.finalize_ivc_elements ();
   MCS.finalize_mcs_elements ();
-  
+
+  (* Certificates and proofs are checked by solvers and tools started as
+     processes, which cannot be started in WebAssembly: there, trying
+     would end the run in a way that cannot be caught *)
+  if (Certif.certif () || Certif.proof ()) && not Platform.processes then (
+    let msg =
+      "Certificates and proofs (--certif, --proof) need to start \
+       processes, which Kind 2 cannot do here."
+    in
+    if !Global.profile.raise_usage_errors then raise (UsageError msg)
+    else (Log.log L_fatal "%s" msg ; raise Error)
+  ) ;
+
   if Certif.certif () || Certif.proof () then (
     Smt.set_short_names false;
     BmcKind.disable_compress ();

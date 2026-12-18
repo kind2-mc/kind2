@@ -1689,17 +1689,28 @@ end
    processes. *)
 let naming_range = Domain.DLS.new_key (fun () -> 0)
 
+(* The numbers of a domain start at its range shifted by this stride.
+   The stride leaves a domain 2^32 names and a run 2^30 engines, both
+   past anything an analysis reaches. In WebAssembly an int has 31 bits,
+   and a stride of 32 would give every domain the range of the
+   supervisor: there it leaves a domain 2^20 names and 2^10 - 1 ranges
+   for the engines. *)
+let naming_stride = if Sys.int_size >= 63 then 32 else 20
+
+(* The ranges the engines can have, 1 to [naming_ranges]: those whose
+   names stay positive *)
+let naming_ranges = (1 lsl (Sys.int_size - 1 - naming_stride)) - 1
+
 (* Give the calling domain a range of its own. The engines pass their
    identifier, which no other engine of the run is given; the
-   supervisor keeps 0. Call before inventing any name in the domain. *)
-let set_naming_range i = Domain.DLS.set naming_range i
+   supervisor keeps 0. Call before inventing any name in the domain.
 
-(* The numbers of the calling domain start here. The stride leaves a
-   domain 2^32 names and a run 2^30 engines, both past anything an
-   analysis reaches. In WebAssembly an int has 31 bits, and a stride of
-   32 would give every domain the range of the supervisor: there it
-   leaves a domain 2^20 names and a run 2^10 engines. *)
-let naming_stride = if Sys.int_size >= 63 then 32 else 20
+   An analysis with more engines than ranges, a modular one of hundreds
+   of nodes in WebAssembly, gives the ranges again from the first. The
+   engines that had them have long finished by then: the engines of a
+   run are a handful at a time. *)
+let set_naming_range i =
+  Domain.DLS.set naming_range ((i - 1) mod naming_ranges + 1)
 
 let fresh_name_base () = Domain.DLS.get naming_range lsl naming_stride
 

@@ -25,7 +25,7 @@ module Domain = struct
 
   type 'a t = { id : id ; mutable result : ('a, exn) result option }
 
-  let self () = !Fibers.current
+  let self () = Fibers.owner ()
 
   let get_id d = d.id
 
@@ -42,6 +42,14 @@ module Domain = struct
        [split_from_parent]: [pass parent child] *)
     let inheritors : (id -> id -> unit) list ref = ref []
 
+    (* What frees the values of a domain that has ended, for every key: a
+       domain's are freed with it natively. The values of an engine
+       include copies of the hash-consing tables, which a run with
+       hundreds of engines would otherwise keep. *)
+    let removers : (id -> unit) list ref = ref []
+
+    let free domain = List.iter (fun remove -> remove domain) !removers
+
     let get_in k fiber =
       match Hashtbl.find_opt k.values fiber with
       | Some v -> v
@@ -52,6 +60,7 @@ module Domain = struct
 
     let new_key ?split_from_parent init =
       let k = { values = Hashtbl.create 8 ; init } in
+      removers := (fun domain -> Hashtbl.remove k.values domain) :: !removers ;
       Option.iter
         (fun split ->
           inheritors :=
@@ -72,7 +81,8 @@ module Domain = struct
     let parent = self () in
     List.iter (fun pass -> pass parent id) !DLS.inheritors ;
     Fibers.start id (fun () ->
-      d.result <- Some (try Ok (f ()) with e -> Error e)) ;
+      d.result <- Some (try Ok (f ()) with e -> Error e) ;
+      DLS.free id) ;
     d
 
   let rec join d =
@@ -88,10 +98,16 @@ module Thread = struct
 
   type t = { mutable finished : bool }
 
+  (* A thread runs in the domain that creates it, as natively: it sees its
+     domain-local storage and its [Domain.self]. An exception that ends it
+     is reported as the threads library does. *)
   let create f x =
     let t = { finished = false } in
-    Fibers.start (Fibers.fresh_id ()) (fun () ->
-      ( try ignore (f x) with _ -> () ) ;
+    let id = Fibers.fresh_id () in
+    Fibers.start ~owner:(Domain.self ()) id (fun () ->
+      ( try ignore (f x) with e ->
+          Printf.eprintf "Thread %d killed on uncaught exception %s\n%!" id
+            (Printexc.to_string e) ) ;
       t.finished <- true) ;
     t
 

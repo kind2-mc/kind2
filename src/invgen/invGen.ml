@@ -153,20 +153,24 @@ module Make (Graph : GraphSig) : Out = struct
   (* The references below are domain-local: the one-state and two-state
      variants of the same graph module run concurrently in separate
      domains and must not share the LSD instances they use. Each
-     accessor returns the domain-local reference. *)
+     accessor returns the domain-local reference. [Domain] is that of
+     the graph here: the keys are those of Kind2platform, whose domains
+     are fibers in WebAssembly, rather than of Stdlib, which has only one
+     domain there. *)
+  module DLS = Kind2platform.Concurrency.Domain.DLS
 
   (* Reference to base checker for clean exit. *)
   let base_ref =
-    let key = Stdlib.Domain.DLS.new_key (fun () -> ref None) in
-    fun () -> Stdlib.Domain.DLS.get key
+    let key = DLS.new_key (fun () -> ref None) in
+    fun () -> DLS.get key
   (* Reference to step checker for clean exit. *)
   let step_ref =
-    let key = Stdlib.Domain.DLS.new_key (fun () -> ref None) in
-    fun () -> Stdlib.Domain.DLS.get key
+    let key = DLS.new_key (fun () -> ref None) in
+    fun () -> DLS.get key
   (* Reference to pruning checkers for clean exit. *)
   let prune_ref =
-    let key = Stdlib.Domain.DLS.new_key (fun () -> ref []) in
-    fun () -> Stdlib.Domain.DLS.get key
+    let key = DLS.new_key (fun () -> ref []) in
+    fun () -> DLS.get key
 
   (* Kills the LSD instance. *)
   let no_more_lsd () =
