@@ -233,22 +233,51 @@ let equal_mod_input_bv_bound = pow2_numeral equal_mod_input_bv_width
    safe to fall back to not compressing rather than risk that. *)
 let offset_fits_bv_width n = Numeral.lt n equal_mod_input_bv_bound
 
-(* The uninterpreted function symbol takes one argument for the value of a
-   state variable, or one for each of its elements if it is an array of few
-   elements (see [TermLib.array_elements]).
+(* With Bitwuzla, the uninterpreted function symbol takes one argument for
+   each element of a state variable that is an array of few elements (see
+   [TermLib.array_elements]), rather than one for the array, for at most
+   [max_expanded_args] arguments in all; the state variables past that, and
+   the other ones, take one argument.
 
    By extensionality, two such arrays are equal exactly when their elements
    are. Passing the elements keeps the meaning of the compression clauses,
-   and spares the solver reasoning about equalities between arrays, which
-   Bitwuzla 0.9 can take seconds to do on a few small arrays (#1948). *)
+   and spares Bitwuzla 0.9 reasoning about equalities between arrays, which
+   can take it seconds on a few small arrays (#1948). Other solvers handle
+   the arrays, and would only be slowed down by many more arguments. *)
+let max_expanded_args = 256
 
-(* The types of the arguments for a state variable of type [ty] *)
+(* The types of the arguments for a state variable of type [ty], if it is
+   expanded *)
 let uf_arg_types ty =
   TermLib.array_elements (fun ty () -> ty) (fun _ () _ -> ()) ty ()
 
-(* The arguments for the term [t] of type [ty] *)
+(* The arguments for the term [t] of type [ty], if it is expanded *)
 let uf_arg_terms ty t =
   TermLib.array_elements (fun _ t -> t) (fun _ -> Term.mk_select) ty t
+
+(* The state variables that are expanded for the current symbol.
+   Domain-local, as the symbol is *)
+let expanded_state_vars =
+  let key = Domain.DLS.new_key (fun () -> ref StateVar.StateVarSet.empty) in
+  fun () -> Domain.DLS.get key
+
+(* The state variables of [svs] to expand: with Bitwuzla, the arrays of few
+   elements, in order, as long as their elements are at most
+   [max_expanded_args] in all *)
+let state_vars_to_expand svs =
+  if Flags.Smt.solver () <> `Bitwuzla_SMTLIB then StateVar.StateVarSet.empty
+  else
+    List.fold_left
+      (fun (set, budget) sv ->
+        let ty = StateVar.type_of_state_var sv in
+        if TermLib.is_expanded_array ty then
+          let n = List.length (uf_arg_types ty) in
+          if n <= budget then StateVar.StateVarSet.add sv set, budget - n
+          else set, budget
+        else set, budget)
+      (StateVar.StateVarSet.empty, max_expanded_args)
+      svs
+    |> fst
 
 (* Declare uninterpreted function symbol *)
 let init_equal_mod_input declare_fun trans_sys =
@@ -259,18 +288,25 @@ let init_equal_mod_input declare_fun trans_sys =
     TransSys.unconstrained_inputs trans_sys
   in
 
+  let state_vars =
+    List.filter
+      (fun sv -> not (StateVar.StateVarSet.mem sv unconstrained_inputs))
+      (List.sort StateVar.compare_state_vars (TransSys.state_vars trans_sys))
+  in
+
+  let expanded = state_vars_to_expand state_vars in
+  expanded_state_vars () := expanded ;
+
   let uf_distinct = 
     UfSymbol.mk_uf_symbol
       !(equal_mod_input_string ())
       (List.fold_left 
          (fun a sv -> 
-            if not (StateVar.StateVarSet.mem sv unconstrained_inputs) then
-              uf_arg_types (StateVar.type_of_state_var sv) @ a
-            else a)
+            let ty = StateVar.type_of_state_var sv in
+            if StateVar.StateVarSet.mem sv expanded then uf_arg_types ty @ a
+            else ty :: a)
          []
-         (List.sort 
-            StateVar.compare_state_vars
-            (TransSys.state_vars trans_sys)))
+         state_vars)
       (if only_bv trans_sys then 
          Type.mk_ubv (Numeral.to_int equal_mod_input_bv_width)
        else Type.t_int)
@@ -350,8 +386,14 @@ let equal_mod_input only_bv unc_inputs accum s1 s2 =
                                 unc_inputs
                              )
                          then
-                           uf_arg_terms (Var.type_of_var v) (Term.mk_var v)
-                           @ a
+                           if
+                             StateVar.StateVarSet.mem
+                               (Var.state_var_of_state_var_instance v)
+                               !(expanded_state_vars ())
+                           then
+                             uf_arg_terms (Var.type_of_var v) (Term.mk_var v)
+                             @ a
+                           else Term.mk_var v :: a
                          else a) s []);
                  n]
             in              

@@ -592,6 +592,11 @@ let array_elements leaf select ty x =
   in
   expand max_expanded_elements ty x
 
+let is_expanded_array ty =
+  match array_elements (fun _ () -> ()) (fun _ () _ -> ()) ty () with
+  | [ _ ] -> false
+  | _ -> true
+
 (* The element of the array [a] of type [ty] at the index [i], the value of
    [a] if it is a constant array. Built with the type [ty], since that of
    [a] cannot be computed if [a] has bound variables *)

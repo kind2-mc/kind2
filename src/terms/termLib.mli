@@ -56,6 +56,11 @@ val array_elements :
   (Type.t -> 'a -> 'b) -> (Type.t -> 'a -> Term.t -> 'a) -> Type.t -> 'a ->
   'b list
 
+(** Whether {!array_elements} expands a value of the type into its
+    elements: the type is an array type with a Boolean or bit-vector index
+    and few enough elements *)
+val is_expanded_array : Type.t -> bool
+
 (** [elementwise_eq ty a b] is a term equivalent to [a = b], for terms of
     type [ty]: the conjunction of the equalities between the elements of
     [a] and [b] in {!array_elements}, the value of a constant array being
