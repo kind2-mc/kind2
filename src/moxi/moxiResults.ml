@@ -548,10 +548,41 @@ let rec split_enum_atoms t =
    current state, with no variable at another offset. *)
 let pp_print_inv ppf inv = pp_print_cert_term ppf (split_enum_atoms inv)
 
-let pp_print_prop_cert _ppf prop =
+(* Can the certificate of an invariant be part of a printed certificate? It
+   must be of the current state alone, and not mention the initial state
+   flag, which a MoXI system does not have *)
+let printable_cert_term init_flag t =
+  Term.vars_of_term t
+  |> Var.VarSet.for_all (fun v ->
+    not (Var.is_state_var_instance v)
+    || Numeral.(equal (Var.offset_of_state_var_instance v) zero)
+       && not
+         (StateVar.equal_state_vars
+            (Var.state_var_of_state_var_instance v) init_flag))
+
+(* The certificate of a property, made self-contained. The certificate of a
+   property proved invariant is relative to the invariants of the system:
+   the engine that proved it may have assumed them. They are known to the
+   system by now, so the certificate is merged with theirs, as for the
+   certificate of the whole system. The invariants whose certificates cannot
+   be printed are left out *)
+let self_contained_cert sys cert =
+  let init_flag = TS.init_flag_state_var sys in
+  let inv_certs =
+    TS.get_invariants sys
+    |> Invs.filter (fun two_state _ (_, c) ->
+      not two_state && printable_cert_term init_flag c)
+    |> Invs.flatten
+    |> List.map snd
+  in
+  (* Split into conjuncts, for the merge to drop those that are repeated *)
+  Certificate.merge (List.concat_map Certificate.split (cert :: inv_certs))
+
+let pp_print_prop_cert _ppf (sys, prop) =
   let prop_name = prop.Property.prop_name in
   match Property.get_prop_status prop with
-  | PropInvariant (k, inv) ->
+  | PropInvariant cert ->
+    let k, inv = self_contained_cert sys cert in
     Format.printf "@[<hv 2>:certificate@ (@[<v>%s :inv %a :k %i@])@]@,"
       (derived prop_name "_cert")
       pp_print_inv
@@ -624,4 +655,6 @@ let pp_print_results check systems =
      (fun ppf (sys, prop, _) -> pp_print_prop_model sys ppf prop) "")
   queries
   (Lib.pp_print_list pp_print_prop_trail "") queries
-  (Lib.pp_print_list pp_print_prop_cert "") props
+  (Lib.pp_print_list
+     (fun ppf (sys, prop, _) -> pp_print_prop_cert ppf (sys, prop)) "")
+  queries
