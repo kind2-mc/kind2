@@ -86,14 +86,28 @@ let tag_counter =
    runs concurrently, so the values the child inherits are kept for
    the life of the child: [inherited].
 
+   This makes the tags of spawned domains, the engines, independent of
+   timing, and not those of the domain that spawns them. A value the
+   parent no longer uses is still held by the children that inherited
+   it while they run, so whether a reclamation of the parent takes it
+   depends on which of them have ended. That domain is the supervisor,
+   whose course already depends on when the messages of the engines
+   arrive, and its tags never reach the engines: a value crossing to
+   another domain is imported into the tables of the receiver.
+
    Not on Windows. A full major collection stops every domain several
    times, and on Windows the wait for the others at each stop costs
    seconds (see [EngineDomains.engine_minor_heap_size] and #1477): with
    reclamations, the regression tests took half as long again there,
    and some ran out of time. Values are only held weakly there, and
-   tags depend on when the collector runs, as they did before. *)
+   tags depend on when the collector runs, as they did before.
 
-let retention_enabled = not Sys.win32
+   Nor in WebAssembly, where it would only cost: a full major collection
+   does nothing there, and the weak pointers of the tables do not let go
+   of their values before the run, a single synchronous job, ends. Tags
+   there do not depend on timing anyway. *)
+
+let retention_enabled = not Sys.win32 && Sys.backend_type = Sys.Native
 
 type retained = {
   (* Values of the parent at the time the domain was spawned *)
@@ -121,6 +135,10 @@ let retained_key =
       { inherited = [] ; survivors = [||] ; recent = [] ; recent_count = 0 ;
         period = min_reclaim_period })
 
+(* The values are only held by [w] during the collection. Whatever ends
+   it, an exception raised by a signal included, the values left in [w]
+   are held strongly again: those the collection did not get to are kept
+   until the next reclamation, rather than left to the collector. *)
 let reclaim r =
   let n = Array.length r.survivors + r.recent_count in
   let w = Weak.create n in
@@ -131,13 +149,13 @@ let reclaim r =
   r.survivors <- [||] ;
   r.recent <- [] ;
   r.recent_count <- 0 ;
-  Gc.full_major () ;
-  let kept = ref [] in
-  for i = n - 1 downto 0 do
-    match Weak.get w i with Some v -> kept := v :: !kept | None -> ()
-  done ;
-  r.survivors <- Array.of_list !kept ;
-  r.period <- max min_reclaim_period (Array.length r.survivors)
+  Fun.protect Gc.full_major ~finally:(fun () ->
+    let kept = ref [] in
+    for i = n - 1 downto 0 do
+      match Weak.get w i with Some v -> kept := v :: !kept | None -> ()
+    done ;
+    r.survivors <- Array.of_list !kept ;
+    r.period <- max min_reclaim_period (Array.length r.survivors))
 
 let retain v =
   if retention_enabled then (
