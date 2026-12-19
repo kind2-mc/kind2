@@ -45,6 +45,7 @@ let add_many prefix = for i = 1 to 500_000 do ignore (tag_of (fresh prefix i)) d
 
 (* A value nothing refers to keeps its tag across collections *)
 let test_tag_survives_collections _ =
+  skip_if Sys.win32 "values are only held weakly on Windows" ;
   let t1 = tag_of (fresh "unused" 0) in
   Gc.full_major () ;
   Gc.compact () ;

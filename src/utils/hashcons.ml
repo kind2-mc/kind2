@@ -84,7 +84,16 @@ let tag_counter =
    A spawned domain starts from the tables of its parent. Whether a
    value of the parent is still in use depends on the parent, which
    runs concurrently, so the values the child inherits are kept for
-   the life of the child: [inherited]. *)
+   the life of the child: [inherited].
+
+   Not on Windows. A full major collection stops every domain several
+   times, and on Windows the wait for the others at each stop costs
+   seconds (see [EngineDomains.engine_minor_heap_size] and #1477): with
+   reclamations, the regression tests took half as long again there,
+   and some ran out of time. Values are only held weakly there, and
+   tags depend on when the collector runs, as they did before. *)
+
+let retention_enabled = not Sys.win32
 
 type retained = {
   (* Values of the parent at the time the domain was spawned *)
@@ -131,10 +140,12 @@ let reclaim r =
   r.period <- max min_reclaim_period (Array.length r.survivors)
 
 let retain v =
-  let r = Domain.DLS.get retained_key in
-  r.recent <- Obj.repr v :: r.recent ;
-  r.recent_count <- r.recent_count + 1 ;
-  if r.recent_count >= r.period then reclaim r
+  if retention_enabled then (
+    let r = Domain.DLS.get retained_key in
+    r.recent <- Obj.repr v :: r.recent ;
+    r.recent_count <- r.recent_count + 1 ;
+    if r.recent_count >= r.period then reclaim r
+  )
 
 
 module type HashedType =

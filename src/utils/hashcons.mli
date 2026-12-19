@@ -31,7 +31,9 @@
     strongly until the domain reaches a point of its own execution
     where it lets go of them and runs a full major collection: a value
     is reclaimed only if it is unused at such a point, which is the
-    same on every run.
+    same on every run. Except on Windows, where full major collections
+    are too slow for this: values are only held weakly there, and tags
+    depend on when the collector runs.
 
     A table is not protected against concurrent use and must stay
     within one domain. Tags are drawn from a counter that is private to
