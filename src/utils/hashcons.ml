@@ -47,6 +47,96 @@ let tag_counter =
   Domain.DLS.new_key ~split_from_parent:(fun r -> ref !r) (fun () -> ref 0)
 
 
+(* Reclaiming values at points the program decides.
+
+   A table holds its values weakly, so a value nothing else refers to
+   disappears from it when the collector runs, and gets a new tag if it
+   is built again. The collector runs when the allocations of every
+   domain call for it, at moments that depend on how the domains are
+   scheduled, so whether a value is rebuilt with its old tag or a new
+   one would depend on timing. Tags order the sets and maps of the
+   engines, and through them their queries to the solvers, the
+   simplification of terms and the search: an engine run twice on the
+   same input could take different paths.
+
+   Every value a domain adds to its tables is therefore also referred
+   to from here, and the collector cannot take it. Once the domain has
+   added as many values since the last time as were left then (and at
+   least [min_reclaim_period]), [reclaim] lets go of them all, runs a
+   full major collection, and keeps the values that survived. Which
+   values survive depends only on what the domain itself still refers
+   to at that point of its execution, so tags are given out the same
+   way on every run.
+
+   Besides the values a domain uses, this keeps at most as many unused
+   ones, or [min_reclaim_period] when it uses fewer. Since the period
+   grows with the number of values that survive, the full collections
+   cost about as much as the allocations they follow.
+
+   Most engines use a few thousand values at a time, so what they keep
+   unused is bounded by [min_reclaim_period]. On the FMCAD08
+   benchmarks, lowering it from 65536 to 16384 lowered the peak memory
+   of the runs by a fifth, at no cost in time on runs of more than a
+   few seconds; at 4096, the full collections slowed the engines down.
+   Shortening the period of engines that use more values (half the
+   survivors instead of all of them) did not lower the peak memory.
+
+   A spawned domain starts from the tables of its parent. Whether a
+   value of the parent is still in use depends on the parent, which
+   runs concurrently, so the values the child inherits are kept for
+   the life of the child: [inherited]. *)
+
+type retained = {
+  (* Values of the parent at the time the domain was spawned *)
+  inherited : Obj.t list list ;
+  (* Values that survived the last reclamation *)
+  mutable survivors : Obj.t array ;
+  (* Values added since the last reclamation *)
+  mutable recent : Obj.t list ;
+  mutable recent_count : int ;
+  (* Number of values to add before reclaiming again *)
+  mutable period : int ;
+}
+
+let min_reclaim_period = 1 lsl 14
+
+let retained_key =
+  Domain.DLS.new_key
+    ~split_from_parent:(fun r ->
+      { inherited = r.recent :: Array.to_list r.survivors :: r.inherited ;
+        survivors = [||] ;
+        recent = [] ;
+        recent_count = 0 ;
+        period = min_reclaim_period })
+    (fun () ->
+      { inherited = [] ; survivors = [||] ; recent = [] ; recent_count = 0 ;
+        period = min_reclaim_period })
+
+let reclaim r =
+  let n = Array.length r.survivors + r.recent_count in
+  let w = Weak.create n in
+  Array.iteri (fun i v -> Weak.set w i (Some v)) r.survivors ;
+  List.iteri
+    (fun i v -> Weak.set w (Array.length r.survivors + i) (Some v))
+    r.recent ;
+  r.survivors <- [||] ;
+  r.recent <- [] ;
+  r.recent_count <- 0 ;
+  Gc.full_major () ;
+  let kept = ref [] in
+  for i = n - 1 downto 0 do
+    match Weak.get w i with Some v -> kept := v :: !kept | None -> ()
+  done ;
+  r.survivors <- Array.of_list !kept ;
+  r.period <- max min_reclaim_period (Array.length r.survivors)
+
+let retain v =
+  let r = Domain.DLS.get retained_key in
+  r.recent <- Obj.repr v :: r.recent ;
+  r.recent_count <- r.recent_count + 1 ;
+  if r.recent_count >= r.period then reclaim r
+
+
 module type HashedType =
   sig
     type t
@@ -134,7 +224,7 @@ struct
       { hkey = H.hash d land max_int ; tag = !counter ; node = d ; prop = p }
     in
     let v = W.merge t candidate in
-    if v != candidate then decr counter ;
+    if v != candidate then decr counter else retain v ;
     v
 
   (* Like [hashcons], but does not insert the value into the table.
