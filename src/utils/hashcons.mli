@@ -25,9 +25,17 @@
 
     Tables hold their values weakly, in a weak set of the standard
     library ([Weak.Make]). A value that nothing else refers to is
-    reclaimed by the garbage collector, and gets a new tag if it is
-    built again later. Sets and maps ordered by tag can therefore be
-    ordered differently depending on when the collector runs.
+    reclaimed, and gets a new tag if it is built again later. So that
+    tags, and the sets and maps ordered by them, do not depend on when
+    the garbage collector runs, the values a domain adds are also held
+    strongly until the domain reaches a point of its own execution
+    where it lets go of them and runs a full major collection: a value
+    is reclaimed only if it is unused at such a point, which is the
+    same on every run, for the domains a domain spawns (the engines).
+    Except on Windows, where full major collections are too slow for
+    this: values are only held weakly there, and tags depend on when
+    the collector runs. Nor in WebAssembly, where the weak tables keep
+    every value until the run ends anyway.
 
     A table is not protected against concurrent use and must stay
     within one domain. Tags are drawn from a counter that is private to
