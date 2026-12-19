@@ -135,10 +135,12 @@ let retained_key =
       { inherited = [] ; survivors = [||] ; recent = [] ; recent_count = 0 ;
         period = min_reclaim_period })
 
-(* The values are only held by [w] during the collection. Whatever ends
-   it, an exception raised by a signal included, the values left in [w]
-   are held strongly again: those the collection did not get to are kept
-   until the next reclamation, rather than left to the collector. *)
+(* The values are only held by [w] during the collection. When an
+   exception ends it, one raised by a signal handler such as the
+   [TimeoutWall] of the supervisor, the values left in [w] are held
+   strongly again before the exception goes on, unchanged: the handlers
+   of the exit path match it as it is, so it is not wrapped, as
+   [Fun.protect] would wrap one raised while they are gathered. *)
 let reclaim r =
   let n = Array.length r.survivors + r.recent_count in
   let w = Weak.create n in
@@ -149,13 +151,20 @@ let reclaim r =
   r.survivors <- [||] ;
   r.recent <- [] ;
   r.recent_count <- 0 ;
-  Fun.protect Gc.full_major ~finally:(fun () ->
+  let finish () =
     let kept = ref [] in
     for i = n - 1 downto 0 do
       match Weak.get w i with Some v -> kept := v :: !kept | None -> ()
     done ;
     r.survivors <- Array.of_list !kept ;
-    r.period <- max min_reclaim_period (Array.length r.survivors))
+    r.period <- max min_reclaim_period (Array.length r.survivors)
+  in
+  match Gc.full_major () with
+  | () -> finish ()
+  | exception e ->
+    let bt = Printexc.get_raw_backtrace () in
+    finish () ;
+    Printexc.raise_with_backtrace e bt
 
 let retain v =
   if retention_enabled then (
