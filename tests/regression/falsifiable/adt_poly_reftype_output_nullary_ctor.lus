@@ -1,0 +1,11 @@
+datatype Option<T> = None | Some(value: T);
+
+node G<T>(x: T) returns (y: subtype { o: Option<T> | o = None@<T> });
+let
+  y = Some(x);
+tel
+
+node main(a: int^2) returns ();
+let
+  check None?(G(a));
+tel
