@@ -744,6 +744,7 @@ let rec apply_type_subst_in_expr
   | CompOp (pos, op, e1, e2) ->
     CompOp (pos, op, apply_type_subst_in_expr sigma e1, apply_type_subst_in_expr sigma e2)
   | RecordExpr (pos, ident, ps, expr_list) ->
+    let ps = List.map (apply_type_subst_in_type sigma) ps in
     RecordExpr (pos, ident, ps, List.map (fun (i, e) -> (i, apply_type_subst_in_expr sigma e)) expr_list)
   | GroupExpr (pos, kind, expr_list) ->
     GroupExpr (pos, kind, List.map (fun e -> apply_type_subst_in_expr sigma e) expr_list)

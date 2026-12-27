@@ -1008,9 +1008,11 @@ let ref_type_canonical_key ty =
        prefix is not a legal source identifier, so these names cannot clash with
        any variable in the expression;
      - a refinement type matching a named refinement synonym is rendered by name
-       (see [ref_type_names] / [ref_type_canonical_key]) rather than its expansion.
+       (see [ref_type_names] / [ref_type_canonical_key]) rather than its expansion;
+     - a payload placeholder of a type that is known by now takes that type's
+       default, the value the compiled term holds ([ctx] is what resolves it).
    This is the partial inverse of desugar_expr for display purposes. *)
-let rewrite_as_adt_terms ref_type_names adt_map expr =
+let rewrite_as_adt_terms ?ctx ref_type_names adt_map expr =
   (* Local counter for renamed bound variables ($1, $2, ...), reset per formula. *)
   let counter = ref 0 in
   let rec go expr =
@@ -1158,11 +1160,19 @@ let rewrite_as_adt_terms ref_type_names adt_map expr =
   | LA.Extract (p, e, ub, lb) -> LA.Extract (p, r e, ub, lb)
   | LA.AnyOp _ | LA.ChooseOp _ -> expr
   | LA.ADTTerm _ | LA.Match _ -> expr
-  | LA.AbstractSymConst _ -> expr
+  | LA.AbstractSymConst (pos, ty) ->
+    (* Only an instantiated type has a default to show; one that is still
+       abstract keeps the placeholder *)
+    (match ctx with
+     | None -> expr
+     | Some ctx ->
+       match default_value ctx adt_map pos ty with
+       | LA.AbstractSymConst _ -> expr
+       | default -> go default)
   in
   go expr
 
 (* An alpha-renamed binder prints as the name the user wrote *)
-let string_of_expr_as_source ?(ref_type_names = []) adt_map expr =
-  rewrite_as_adt_terms ref_type_names adt_map expr
+let string_of_expr_as_source ?ctx ?(ref_type_names = []) adt_map expr =
+  rewrite_as_adt_terms ?ctx ref_type_names adt_map expr
   |> LRB.restore_names_expr |> LA.string_of_expr

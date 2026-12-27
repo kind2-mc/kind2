@@ -894,7 +894,7 @@ let expand_tuple pos lhs rhs =
   expand_tuple' pos [] []
     (X.bindings lhs) (X.bindings rhs)
 
-let compile_contract_item cstate gids map count scope kind pos name expr =
+let compile_contract_item cstate gids ctx map count scope kind pos name expr =
     let scope = List.map (fun (i, s) -> i, HString.string_of_hstring s) scope in
     let ident = extract_normalized expr in
     let state_var = H.find !map.state_var ident in
@@ -908,7 +908,7 @@ let compile_contract_item cstate gids map count scope kind pos name expr =
         try GI.StringMap.find key gids.GI.expr_source_map with Not_found -> expr
       in
       let source = LustreDesugarArrayComprehensions.restore source in
-      LDAT.string_of_expr_as_source
+      LDAT.string_of_expr_as_source ~ctx
         ~ref_type_names:cstate.ref_type_names cstate.adt_map source
     in
     let contract_sv = C.mk_svar pos count name state_var scope sexpr in
@@ -2585,11 +2585,11 @@ and compile_contract_variables cstate gids ctx map contract_scope node_scope con
       let id' = HString.string_of_hstring id in
       let reqs = List.mapi
         (fun i (p, n, e) ->
-          compile_contract_item cstate gids map (i + 1) contract_scope N.Require p n e)
+          compile_contract_item cstate gids ctx map (i + 1) contract_scope N.Require p n e)
         reqs in
       let enss = List.mapi
         (fun i (p, n, e) ->
-          compile_contract_item cstate gids map (i + 1) contract_scope N.Ensure p n e)
+          compile_contract_item cstate gids ctx map (i + 1) contract_scope N.Ensure p n e)
         enss in
       let contract_scope =
         List.map (fun (_, i) -> HString.string_of_hstring i) contract_scope
@@ -2671,7 +2671,7 @@ and compile_contract cstate gids ctx map contract_scope node_scope contract =
       let i = !map.assume_count in
       map := {!map with assume_count = i + 1 };
       let kind = if soft then N.WeakAssumption else N.Assumption in
-      compile_contract_item cstate gids map (i + 1) contract_scope kind pos name expr
+      compile_contract_item cstate gids ctx map (i + 1) contract_scope kind pos name expr
     in List.map over_assumes assumes
   in
   let guarantees = 
@@ -2679,7 +2679,7 @@ and compile_contract cstate gids ctx map contract_scope node_scope contract =
       let i = !map.guarantee_count in
       map := {!map with guarantee_count = i + 1 };
       let kind = if soft then N.WeakGuarantee else N.Guarantee in
-      compile_contract_item cstate gids map (i + 1) contract_scope kind pos name expr
+      compile_contract_item cstate gids ctx map (i + 1) contract_scope kind pos name expr
     in List.map over_guarantees guarantees
       |> List.map (fun g -> g, false)
   in assumes @ assumes2,
@@ -3375,7 +3375,7 @@ and compile_node_decl scc_map gids_map rec_decreases_map is_function is_rec is_l
             try GI.StringMap.find key gids.GI.expr_source_map with Not_found -> expr
         in
         let desugared = LustreDesugarArrayComprehensions.restore desugared in
-        LDAT.string_of_expr_as_source
+        LDAT.string_of_expr_as_source ~ctx
           ~ref_type_names:cstate.ref_type_names cstate.adt_map desugared
       in
       let name, src =
@@ -3934,7 +3934,7 @@ and compile_node_decl scc_map gids_map rec_decreases_map is_function is_rec is_l
         if sigma = [] then rexpr else AH.apply_subst_in_expr sigma rexpr
       in
       let srexpr =
-        LDAT.string_of_expr_as_source
+        LDAT.string_of_expr_as_source ~ctx
           ~ref_type_names:cstate.ref_type_names cstate.adt_map rexpr
       in
       match constraint_kind, generated_source with
@@ -3968,7 +3968,7 @@ and compile_node_decl scc_map gids_map rec_decreases_map is_function is_rec is_l
         let sv = H.find !map.state_var (mk_ident id) in
         let name = uniq_name (create_name_pos pos) in
         let soexpr =
-          LDAT.string_of_expr_as_source
+          LDAT.string_of_expr_as_source ~ctx
             ~ref_type_names:cstate.ref_type_names cstate.adt_map oexpr
         in
         let gen_src = if is_extern then Property.Contract else Property.Body in

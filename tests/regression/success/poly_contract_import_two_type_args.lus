@@ -1,0 +1,16 @@
+contract C<T; U>(a: T; b: U) returns (r: bool);
+let
+  guarantee true;
+tel
+
+node N<S>(x: int; s: S) returns (y: bool);
+(*@contract import C@<int; bool>(x, true) returns (y); *)
+let
+  y = true;
+tel
+
+node main(x: int) returns (ok: bool);
+let
+  ok = N@<int>(x, x);
+  check ok;
+tel

@@ -117,14 +117,14 @@ let instantiate_type_variables_ci
   ) enss in 
   Mode (p, id, reqs, enss)
 | AssumptionVars _ -> ci
-| ContractCall (p, id, ty_args, exprs, ids) -> 
+| ContractCall (p, id, call_ty_args, exprs, ids) -> 
   let exprs = List.map (fun expr -> 
     Chk.instantiate_type_variables_expr ctx node_id ty_args expr |> unwrap
   ) exprs in 
-  let ty_args = List.map (fun ty_arg -> 
+  let call_ty_args = List.map (fun ty_arg -> 
     Chk.instantiate_type_variables ctx p node_id ty_arg ty_args |> unwrap
-  ) ty_args in
-  ContractCall (p, id, ty_args, exprs, ids)
+  ) call_ty_args in
+  ContractCall (p, id, call_ty_args, exprs, ids)
 
 (* The generated identifiers of a node carry types and expressions of their own,
    and are compiled alongside the node's. The fields substituted below are every

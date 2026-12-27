@@ -814,10 +814,10 @@ let rec instantiate_type_variables_expr: tc_context -> NI.t -> tc_type list -> L
     let* e1 = call e1 in 
     let* e2 = call e2 in
     R.ok (LA.CompOp (pos, op, e1, e2))
-  | RecordExpr (pos, ident, ty_args, expr_list) ->
+  | RecordExpr (pos, ident, old_ty_args, expr_list) ->
     let* ty_args = R.seq (List.map (fun ty_arg ->
       instantiate_type_variables ctx pos nname ty_arg ty_args
-    ) ty_args) in
+    ) old_ty_args) in
     let* expr_list = R.seq (List.map (fun (id, expr) -> 
       let* expr = call expr in 
       R.ok (id, expr)
