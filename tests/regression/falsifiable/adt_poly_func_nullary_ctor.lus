@@ -1,0 +1,12 @@
+datatype Option<T> = None | Some(value: T);
+
+function F<T>(x: T) returns (y: Option<T>);
+let
+  y = None@<T>;
+tel
+
+node main(x: int) returns (ok: bool);
+let
+  ok = Some?(F(x));
+  check ok;
+tel

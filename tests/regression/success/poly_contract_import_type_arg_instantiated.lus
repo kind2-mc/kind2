@@ -1,0 +1,18 @@
+contract C<U>(x: U) returns (r: bool);
+let
+  guarantee "g" r =
+    (forall (a: U) (forall (b: U) (forall (c: U)
+      ((a = b) or (a = c) or (b = c)))));
+tel
+
+node F<S>(x: S) returns (y: bool);
+(*@contract import C@<S>(x) returns (y); *)
+let
+  y = true;
+tel
+
+node main(x: bool) returns (ok: bool);
+let
+  ok = F(x);
+  check "ok" ok;
+tel

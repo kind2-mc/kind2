@@ -1,0 +1,14 @@
+datatype IL = INil | ICons(h: int, t: IL);
+datatype Option<T> = None | Some(value: T);
+
+function F<T>(x: T) returns (y: Option<T>);
+let
+  y = None@<T>;
+tel
+
+node main(a: int^2; s: set<int>; m: map<int, int>; l: IL; z: Option<int^2>) returns (ok: bool);
+let
+  ok = F(a) = None@<int^2> and F(s) = None@<set<int>> and F(m) = None@<map<int, int>>
+    and F(l) = None@<IL> and (None?(z) => F(a) = z);
+  check ok;
+tel

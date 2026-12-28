@@ -838,7 +838,14 @@ let rec desugar_node_item ctx adt_map item =
     in
     LA.FrameBlock (p, vars, List.map de eqs, List.map di items)
 
+(* Bind a declaration's type parameters as abstract types, as the type checker does,
+   so that defaults of values whose type mentions them stay placeholders *)
+let add_ty_params ctx params =
+  List.fold_left (fun acc p -> Ctx.add_ty_syn acc p (LA.AbstractType (Lib.dummy_pos, p)))
+    ctx params
+
 let desugar_node ctx adt_map (id, is_extern, opac, params, inputs, outputs, locals, items, contract) =
+  let ctx = add_ty_params ctx params in
   let dt p ty = desugar_type p ctx adt_map ty in
   let di (p, id, ty, cl, c) = (p, id, dt p ty, cl, c) in
   let do_ (p, id, ty, cl) = (p, id, dt p ty, cl) in
@@ -857,6 +864,7 @@ let desugar_node ctx adt_map (id, is_extern, opac, params, inputs, outputs, loca
    contract')
 
 let desugar_contract_node ctx adt_map (id, params, inputs, outputs, (p, body)) =
+  let ctx = add_ty_params ctx params in
   let dt pos ty = desugar_type pos ctx adt_map ty in
   let di (p, id, ty, cl, c) = (p, id, dt p ty, cl, c) in
   let do_ (p, id, ty, cl) = (p, id, dt p ty, cl) in
@@ -901,7 +909,7 @@ let desugar_adts ctx type_and_const_decls node_contract_decls =
           [enum_decl; record_decl]
         | None -> assert false)
       | LA.TypeDecl (sp, LA.AliasType (p, name, ty_params, ty)) ->
-        let ty = desugar_type p ctx' adt_map ty in
+        let ty = desugar_type p (add_ty_params ctx' ty_params) adt_map ty in
         [LA.TypeDecl (sp, LA.AliasType (p, name, ty_params, ty))]
       | LA.ConstDecl (p, cd) ->
         [LA.ConstDecl (p, desugar_const_decl ctx' adt_map cd)]
@@ -919,7 +927,7 @@ let desugar_adts ctx type_and_const_decls node_contract_decls =
     ) node_contract_decls in
     let ctx' = List.fold_left (fun acc_ctx decl ->
       match decl with
-      | LA.TypeDecl (_, LA.AliasType (_, name, [], ty)) when not (HStringMap.mem name adt_map) ->
+      | LA.TypeDecl (_, LA.AliasType (_, name, _, ty)) when not (HStringMap.mem name adt_map) ->
         Ctx.add_ty_syn acc_ctx name ty
       | LA.ConstDecl (_, LA.TypedConst (_, id, e, ty)) ->
         (match Ctx.lookup_const acc_ctx id with
@@ -1000,9 +1008,11 @@ let ref_type_canonical_key ty =
        prefix is not a legal source identifier, so these names cannot clash with
        any variable in the expression;
      - a refinement type matching a named refinement synonym is rendered by name
-       (see [ref_type_names] / [ref_type_canonical_key]) rather than its expansion.
+       (see [ref_type_names] / [ref_type_canonical_key]) rather than its expansion;
+     - a payload placeholder of a type that is known by now takes that type's
+       default, the value the compiled term holds ([ctx] is what resolves it).
    This is the partial inverse of desugar_expr for display purposes. *)
-let rewrite_as_adt_terms ref_type_names adt_map expr =
+let rewrite_as_adt_terms ?ctx ref_type_names adt_map expr =
   (* Local counter for renamed bound variables ($1, $2, ...), reset per formula. *)
   let counter = ref 0 in
   let rec go expr =
@@ -1150,11 +1160,19 @@ let rewrite_as_adt_terms ref_type_names adt_map expr =
   | LA.Extract (p, e, ub, lb) -> LA.Extract (p, r e, ub, lb)
   | LA.AnyOp _ | LA.ChooseOp _ -> expr
   | LA.ADTTerm _ | LA.Match _ -> expr
-  | LA.AbstractSymConst _ -> expr
+  | LA.AbstractSymConst (pos, ty) ->
+    (* Only an instantiated type has a default to show; one that is still
+       abstract keeps the placeholder *)
+    (match ctx with
+     | None -> expr
+     | Some ctx ->
+       match default_value ctx adt_map pos ty with
+       | LA.AbstractSymConst _ -> expr
+       | default -> go default)
   in
   go expr
 
 (* An alpha-renamed binder prints as the name the user wrote *)
-let string_of_expr_as_source ?(ref_type_names = []) adt_map expr =
-  rewrite_as_adt_terms ref_type_names adt_map expr
+let string_of_expr_as_source ?ctx ?(ref_type_names = []) adt_map expr =
+  rewrite_as_adt_terms ?ctx ref_type_names adt_map expr
   |> LRB.restore_names_expr |> LA.string_of_expr

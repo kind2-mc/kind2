@@ -120,6 +120,10 @@ val desugar_adts :
 val ref_type_canonical_key : LustreAst.lustre_type -> string option
 
 (* [ref_type_names] maps refinement-type canonical keys to synonym names so that a
-   quantified refinement type prints as the synonym name rather than its expansion. *)
+   quantified refinement type prints as the synonym name rather than its expansion.
+   [ctx] resolves the payload placeholder of a constructor value to the default of
+   its type; without it such a placeholder prints raw, so pass it wherever the
+   result is shown to the user. *)
 val string_of_expr_as_source :
+  ?ctx:TypeCheckerContext.tc_context ->
   ?ref_type_names:(string * HString.t) list -> adt_map -> LustreAst.expr -> string

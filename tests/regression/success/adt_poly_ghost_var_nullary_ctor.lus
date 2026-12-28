@@ -1,0 +1,16 @@
+datatype Option<T> = None | Some(value: T);
+
+node F<T>(x: T) returns (y: bool);
+(*@contract
+  var g: Option<T> = None@<T>;
+  guarantee y = None?(g);
+*)
+let
+  y = true;
+tel
+
+node main(x: int) returns (ok: bool);
+let
+  ok = F(x);
+  check ok;
+tel
