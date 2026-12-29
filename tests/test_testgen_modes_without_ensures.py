@@ -26,7 +26,7 @@ tel
 
 
 def test_testgen_on_modes_without_ensures(tmp_path):
-    path = tmp_path / "testgen_modes_without_ensures.lus"
+    path = tmp_path / "testgen_modes_without_ensures.luce"
     path.write_text(model)
     out_dir = tmp_path / "out"
     args = common_args | {"--testgen": "true", "--output_dir": str(out_dir)}

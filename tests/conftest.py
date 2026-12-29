@@ -85,7 +85,7 @@ regression_dir = Path("regression").absolute()
 # the reason. Each is a test that a released solver cannot run; remove it
 # once a release fixes the solver.
 skipped_tests = {
-    "falsifiable/msg_enc_commutative.lus": (
+    "falsifiable/msg_enc_commutative.luce": (
         "Z3 5.1.0 crashes on it (https://github.com/Z3Prover/z3/issues/10969,"
         " fixed upstream but not released yet)"
     ),
@@ -100,20 +100,20 @@ rec_unrollings_3 = {"--rec_unrollings": "3"}
 rec_unrollings_4 = {"--rec_unrollings": "4"}
 rec_unrollings_5 = {"--rec_unrollings": "5"}
 test_args = {
-    "success/compositional/rec_no_contract_unrolled.lus": rec_unrollings_5,
-    "success/match_block_rec_function.lus": rec_unrollings_3,
-    "success/poly_rec_function.lus": rec_unrollings_4,
-    "success/poly_rec_function_ground_arg.lus": rec_unrollings_3,
-    "success/poly_rec_function_refinement_arg.lus": rec_unrollings_3,
-    "success/rec_def_adt_sum.lus": rec_unrollings_4,
-    "success/rec_def_contract.lus": rec_unrollings_4,
-    "success/rec_def_even_odd_value.lus": rec_unrollings_4,
-    "success/rec_def_factorial_value.lus": rec_unrollings_5,
-    "success/rec_def_helper_calls_rec.lus": rec_unrollings_4,
-    "success/rec_def_helper_inlined.lus": rec_unrollings_4,
-    "success/rec_def_mutual_uninterpreted_callee.lus": rec_unrollings_3,
-    "success/rec_def_transparent_contract.lus": rec_unrollings_4,
-    "success/rec_shared_call.lus": {"--rec_unrollings": "8"},
+    "success/compositional/rec_no_contract_unrolled.luce": rec_unrollings_5,
+    "success/match_block_rec_function.luce": rec_unrollings_3,
+    "success/poly_rec_function.luce": rec_unrollings_4,
+    "success/poly_rec_function_ground_arg.luce": rec_unrollings_3,
+    "success/poly_rec_function_refinement_arg.luce": rec_unrollings_3,
+    "success/rec_def_adt_sum.luce": rec_unrollings_4,
+    "success/rec_def_contract.luce": rec_unrollings_4,
+    "success/rec_def_even_odd_value.luce": rec_unrollings_4,
+    "success/rec_def_factorial_value.luce": rec_unrollings_5,
+    "success/rec_def_helper_calls_rec.luce": rec_unrollings_4,
+    "success/rec_def_helper_inlined.luce": rec_unrollings_4,
+    "success/rec_def_mutual_uninterpreted_callee.luce": rec_unrollings_3,
+    "success/rec_def_transparent_contract.luce": rec_unrollings_4,
+    "success/rec_shared_call.luce": {"--rec_unrollings": "8"},
 }
 
 # Extra files to test with a fixed expected result, as (path, expected) pairs

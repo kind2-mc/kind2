@@ -22,7 +22,7 @@ model = (
     / "falsifiable"
     / "compositional"
     / "modular"
-    / "slice_experimental_abstraction.lus"
+    / "slice_experimental_abstraction.luce"
 )
 
 

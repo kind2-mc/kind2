@@ -37,7 +37,7 @@ tel
 
 
 def test_falsified_property_reported_while_query_runs(tmp_path):
-    path = tmp_path / "bmc_reports_early.lus"
+    path = tmp_path / "bmc_reports_early.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "10"}
     arg_list = [arg for pair in args.items() for arg in pair]

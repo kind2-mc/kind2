@@ -20,7 +20,7 @@ model = (
     Path(__file__).parent
     / "regression"
     / "falsifiable"
-    / "array_call_instance_props.lus"
+    / "array_call_instance_props.luce"
 )
 
 # The assumption properties of the model, by name, and whether each is

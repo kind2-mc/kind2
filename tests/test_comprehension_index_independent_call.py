@@ -21,7 +21,7 @@ model = (
     Path(__file__).parent
     / "regression"
     / "success"
-    / "comprehension_index_independent_call.lus"
+    / "comprehension_index_independent_call.luce"
 )
 
 expected = {

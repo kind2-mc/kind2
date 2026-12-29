@@ -91,7 +91,7 @@ def no_failures(logs):
 
 @requires_smtinterpol
 def test_declines_quantified_interpolation(tmp_path):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(needs_refinement)
     answers, logs, out = run(path)
     assert answers.get("p") == "unknown", out
@@ -105,7 +105,7 @@ def test_declines_quantified_interpolation(tmp_path):
 
 @requires_smtinterpol
 def test_proves_without_refinement(tmp_path):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(needs_none)
     answers, logs, out = run(path)
     assert answers.get("p") == "valid", out

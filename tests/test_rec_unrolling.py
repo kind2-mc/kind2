@@ -44,7 +44,7 @@ def run(model, extra):
 # default limit. Outside of a modular analysis the call is not evaluated, as
 # the termination of Fact is not known, so it takes the unrollings.
 def test_unrolled_until_the_arguments_are_exhausted():
-    code, answers, _ = run("success/rec_def_contract.lus", {"--rec_unrollings": "4"})
+    code, answers, _ = run("success/rec_def_contract.luce", {"--rec_unrollings": "4"})
     assert code == 0, answers
     assert answers["fact3"] == "valid"
 
@@ -53,7 +53,7 @@ def test_unrolled_until_the_arguments_are_exhausted():
 # holds only by induction over the recursion: it is left unknown, while the
 # check of main is proved as above
 def test_unrolled_in_modular_analysis():
-    code, answers, _ = run("success/rec_def_contract.lus", {"--modular": "true"})
+    code, answers, _ = run("success/rec_def_contract.luce", {"--modular": "true"})
     assert answers["fact3"] == "valid", answers
     assert answers["positive"] == "unknown"
     assert code == 30
@@ -61,7 +61,7 @@ def test_unrolled_in_modular_analysis():
 
 def test_left_unknown_at_the_limit():
     code, answers, elapsed = run(
-        "success/rec_def_contract.lus", {"--rec_unrollings": "3"}
+        "success/rec_def_contract.luce", {"--rec_unrollings": "3"}
     )
     assert answers["fact3"] == "unknown", answers
     assert code == 30
@@ -73,7 +73,7 @@ def test_left_unknown_at_the_limit():
 # unrolling cannot provide: every unrolling up to the limit finds a
 # counterexample that reaches the unconstrained call
 def test_guarantee_needing_induction_left_unknown():
-    code, answers, elapsed = run("success/compositional/factorial.lus", {})
+    code, answers, elapsed = run("success/compositional/factorial.luce", {})
     assert answers["fact is positive"] == "unknown", answers
     assert code == 30
     assert elapsed < 30, elapsed
@@ -84,7 +84,7 @@ def test_guarantee_needing_induction_left_unknown():
 # --rec_instances, long before --rec_unrollings, and the run ends quickly
 # with the guarantee unknown instead of building a system it cannot handle
 def test_branching_recursion_stops_at_the_instance_bound():
-    code, answers, elapsed = run("success/compositional/ackermann.lus", {})
+    code, answers, elapsed = run("success/compositional/ackermann.luce", {})
     assert answers["nonneg"] == "unknown", answers
     assert code == 30
     assert elapsed < 40, elapsed

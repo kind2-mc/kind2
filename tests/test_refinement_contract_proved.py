@@ -44,10 +44,10 @@ def answers_of_main(model):
 
 
 def test_refined_despite_failed_local_check():
-    of_main = answers_of_main("refinement_failed_local_check.lus")
+    of_main = answers_of_main("refinement_failed_local_check.luce")
     assert [answers["p"] for answers in of_main] == ["falsifiable", "valid"]
 
 
 def test_not_refined_when_termination_fails():
-    of_main = answers_of_main("refinement_failed_termination.lus")
+    of_main = answers_of_main("refinement_failed_termination.luce")
     assert [answers["q"] for answers in of_main] == ["falsifiable"]

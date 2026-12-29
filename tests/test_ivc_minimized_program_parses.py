@@ -38,7 +38,7 @@ def run_kind2(args, path):
 
 
 def test_minimized_valid_lustre_program_parses(tmp_path):
-    path = tmp_path / "ivc_minimized_program.lus"
+    path = tmp_path / "ivc_minimized_program.luce"
     path.write_text(model)
     min_dir = tmp_path / "minimized"
     run = run_kind2(

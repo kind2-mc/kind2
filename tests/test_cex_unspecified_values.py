@@ -140,7 +140,7 @@ tel
 
 
 def run(tmp_path, source, engine, *flags):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(source)
     args = common_args | {"--timeout": "30"}
     arg_list = [arg for pair in args.items() for arg in pair]

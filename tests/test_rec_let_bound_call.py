@@ -77,7 +77,7 @@ cases = {
 @pytest.mark.parametrize("case", cases)
 def test_counterexample_past_cutoff_is_evaluated(tmp_path, case):
     model = cases[case]
-    path = tmp_path / f"rec_{case}.lus"
+    path = tmp_path / f"rec_{case}.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "60", "--rec_unrollings": "0"}
     arg_list = [arg for pair in args.items() for arg in pair]

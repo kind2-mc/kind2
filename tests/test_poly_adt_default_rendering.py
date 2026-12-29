@@ -185,8 +185,8 @@ def generated_exprs(tmp_path, name, model):
     ],
 )
 def test_default_reads_back_as_written_at_the_type(tmp_path, case, poly, concrete):
-    poly_exprs = generated_exprs(tmp_path, f"{case}_poly.lus", poly)
-    concrete_exprs = generated_exprs(tmp_path, f"{case}_concrete.lus", concrete)
+    poly_exprs = generated_exprs(tmp_path, f"{case}_poly.luce", poly)
+    concrete_exprs = generated_exprs(tmp_path, f"{case}_concrete.luce", concrete)
     assert poly_exprs, "the model generated no property to read back"
     # Properties are reported in the order the engines settle them
     assert sorted(poly_exprs) == sorted(concrete_exprs)
@@ -202,5 +202,5 @@ def test_default_reads_back_as_written_at_the_type(tmp_path, case, poly, concret
     ],
 )
 def test_no_placeholder_is_reported(tmp_path, case, model):
-    for expr in generated_exprs(tmp_path, f"{case}_poly.lus", model):
+    for expr in generated_exprs(tmp_path, f"{case}_poly.luce", model):
         assert "_abstract_sym_const" not in expr, expr

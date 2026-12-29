@@ -1,0 +1,9 @@
+-- Input with the extension .lus, traditionally used for Lustre, which is still
+-- accepted. It includes a file with the extension .luce.
+include "luce_extension_included.luce"
+
+node Main (x: int) returns (y: int);
+let
+  y = Count(x > 0);
+  check "bounded" y >= 0;
+tel

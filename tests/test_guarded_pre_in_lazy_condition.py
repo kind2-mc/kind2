@@ -77,7 +77,7 @@ cases = {
 @pytest.mark.parametrize("case", cases)
 def test_guarded_pre_in_lazy_condition(tmp_path, case):
     model, expected = cases[case]
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "30", "--enable": "BMC"}
     arg_list = [arg for pair in args.items() for arg in pair]

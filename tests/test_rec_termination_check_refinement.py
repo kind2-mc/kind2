@@ -44,7 +44,7 @@ tel
 
 
 def analyses_of_f(tmp_path, call):
-    path = tmp_path / "rec_termination_check_refinement.lus"
+    path = tmp_path / "rec_termination_check_refinement.luce"
     path.write_text(h + f.format(call))
     args = common_args | {
         "--lus_main": "F",

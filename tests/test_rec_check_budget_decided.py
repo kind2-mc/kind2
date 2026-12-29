@@ -93,7 +93,7 @@ def test_genuine_counterexample_checked_after_slow_evaluation(tmp_path):
     wrapper = tmp_path / "z3"
     wrapper.write_text(wrapper_script.format(python=sys.executable, z3=z3))
     wrapper.chmod(0o755)
-    path = tmp_path / "rec_check_budget_decided.lus"
+    path = tmp_path / "rec_check_budget_decided.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "60"}
     arg_list = [arg for pair in args.items() for arg in pair]

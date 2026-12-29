@@ -72,7 +72,7 @@ models = [("transposed", transposed)] + [
 @pytest.mark.parametrize("inline", ["true", "false"])
 @pytest.mark.parametrize("name, model", models, ids=[n for n, _ in models])
 def test_array_read_oob_index_var(tmp_path, inline, name, model):
-    path = tmp_path / f"{name}.lus"
+    path = tmp_path / f"{name}.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "20", "--inline_arrays": inline}
     arg_list = [arg for pair in args.items() for arg in pair]

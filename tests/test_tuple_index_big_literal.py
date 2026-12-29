@@ -28,7 +28,7 @@ tel
     ],
 )
 def test_tuple_index_big_literal(tmp_path, ty, expr):
-    lus = tmp_path / "tuple.lus"
+    lus = tmp_path / "tuple.luce"
     lus.write_text(model.format(ty, expr))
     arg_list = [arg for pair in common_args.items() for arg in pair]
     proc = run_kind2([kind2_bin, *arg_list, "--only_parse", "true", str(lus)])

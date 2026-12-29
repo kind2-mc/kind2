@@ -119,7 +119,7 @@ def warnings(path, itp_solver):
     ids=["quantified", "unquantified"],
 )
 def test_abstract_function_advice(tmp_path, model, advice):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     warns, errors, out = warnings(path, "Z3qe")
     assert errors == [], out
@@ -134,7 +134,7 @@ def test_abstract_function_advice(tmp_path, model, advice):
     shutil.which("mathsat") is None, reason="mathsat is not installed"
 )
 def test_quantifier_advice(tmp_path):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(both)
     warns, errors, out = warnings(path, "MathSAT")
     assert errors == [], out
@@ -149,7 +149,7 @@ def test_quantifier_advice(tmp_path):
 @requires_z3
 @requires_mathsat
 def test_advice_follows_the_slice(tmp_path):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(sliced)
 
     warns, errors, answers, out = run(path, "Z3qe")
@@ -177,7 +177,7 @@ def test_advice_follows_the_slice(tmp_path):
 @requires_z3
 @requires_mathsat
 def test_advice_with_machine_integers(tmp_path):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(machine_integers)
     for itp_solver, reason in [
         ("Z3qe", "system includes an abstract function."),
@@ -200,7 +200,7 @@ def test_advice_with_machine_integers(tmp_path):
 def test_one_warning_per_property(tmp_path):
     # IC3IA runs forward and backward with Z3qe, and both instances used to
     # report the decline
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(arrays)
     warns, errors, out = warnings(path, "Z3qe")
     assert errors == [], out

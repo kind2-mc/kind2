@@ -28,7 +28,7 @@ tel
 
 
 def test_ic3qe_array_equation(tmp_path):
-    path = tmp_path / "ic3qe_array_equation.lus"
+    path = tmp_path / "ic3qe_array_equation.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "20"}
     arg_list = [arg for pair in args.items() for arg in pair]

@@ -67,7 +67,7 @@ cases = {
 @pytest.mark.parametrize("case", sorted(cases))
 def test_qe_datatype_tester(tmp_path, case):
     model, engine, kind, expected = cases[case]
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     arg_list = [arg for pair in common_args.items() for arg in pair]
     proc = run_kind2(

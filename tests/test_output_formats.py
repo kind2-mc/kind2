@@ -22,22 +22,22 @@ models_dir = Path(__file__).parent / "regression"
 # Models whose output has, at one time or another, not been parseable
 models = [
     # A property expression that pretty-prints over more than one line
-    "success/output_multiline_expr.lus",
+    "success/output_multiline_expr.luce",
     # Property names holding quotes, backslashes and angle brackets
-    "success/output_escaped_names.lus",
+    "success/output_escaped_names.luce",
     # An uninterpreted sort: neither its name nor its values are JSON literals
-    "falsifiable/abstract_type.lus",
+    "falsifiable/abstract_type.luce",
     # A constructor taking no fields, which is a constant, not an application
-    "falsifiable/adt_selector_nested.lus",
+    "falsifiable/adt_selector_nested.luce",
     # An empty set, and a subnode printing nothing after one that printed
-    "falsifiable/gen_call_in_type_decl.lus",
+    "falsifiable/gen_call_in_type_decl.luce",
     # Monomorphized node names, which carry their type arguments in <>
-    "success/poly_bug2.lus",
+    "success/poly_bug2.luce",
     # Calls in subnodes whose argument is exactly a free global constant
-    "falsifiable/output_input_bound_to_constant.lus",
+    "falsifiable/output_input_bound_to_constant.luce",
 ]
 
-# The names `output_escaped_names.lus` gives its properties. Escaping has to
+# The names `output_escaped_names.luce` gives its properties. Escaping has to
 # carry them out and back unchanged, rather than rewrite them.
 escaped_names = {
     'a "quoted" name',
@@ -70,14 +70,14 @@ def test_xml_output_parses(model):
 def test_property_names_survive_json():
     names = {
         obj["name"]
-        for obj in json.loads(output_of("success/output_escaped_names.lus", "-json"))
+        for obj in json.loads(output_of("success/output_escaped_names.luce", "-json"))
         if obj.get("objectType") == "property"
     }
     assert escaped_names <= names
 
 
 def test_property_names_survive_xml():
-    results = ET.fromstring(output_of("success/output_escaped_names.lus", "-xml"))
+    results = ET.fromstring(output_of("success/output_escaped_names.luce", "-xml"))
     names = {prop.get("name") for prop in results.iter("Property")}
     assert escaped_names <= names
 
@@ -93,7 +93,7 @@ def test_input_bound_to_constant_printed():
     # The input of a call whose argument is a free global constant takes the
     # value of the constant, rather than being missing from the counterexample
     for obj in json.loads(
-        output_of("falsifiable/output_input_bound_to_constant.lus", "-json")
+        output_of("falsifiable/output_input_bound_to_constant.luce", "-json")
     ):
         if obj.get("objectType") != "property" or "counterExample" not in obj:
             continue
@@ -133,7 +133,7 @@ certification_modes = [
 def test_json_output_parses_with_certification(mode, tmp_path):
     json.loads(
         output_of(
-            "success/output_certification.lus", "-json", *mode, "--output_dir", str(tmp_path)
+            "success/output_certification.luce", "-json", *mode, "--output_dir", str(tmp_path)
         )
     )
 
@@ -142,6 +142,6 @@ def test_json_output_parses_with_certification(mode, tmp_path):
 def test_xml_output_parses_with_certification(mode, tmp_path):
     ET.fromstring(
         output_of(
-            "success/output_certification.lus", "-xml", *mode, "--output_dir", str(tmp_path)
+            "success/output_certification.luce", "-xml", *mode, "--output_dir", str(tmp_path)
         )
     )

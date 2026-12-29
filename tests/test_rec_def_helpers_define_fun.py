@@ -54,7 +54,7 @@ def commands(text, name):
 
 
 def test_helper_definitions_are_not_recursive(tmp_path):
-    path = tmp_path / "rec_def_helper.lus"
+    path = tmp_path / "rec_def_helper.luce"
     path.write_text(model)
     arg_list = [arg for pair in common_args.items() for arg in pair]
     proc = subprocess.run(

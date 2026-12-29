@@ -156,7 +156,7 @@ param_case_ids = [
 ]
 
 
-def properties(tmp_path, model, result, name="comprehension_const.lus"):
+def properties(tmp_path, model, result, name="comprehension_const.luce"):
     path = tmp_path / name
     path.write_text(model)
     args = common_args | {"--timeout": "60"}
@@ -233,8 +233,8 @@ def test_obligation_is_reported_over_the_constant(tmp_path):
         assert len(exprs) == 1, props
         return exprs[0]
 
-    comprehension = subtype_expr(display_comprehension, "comprehension.lus")
-    literal = subtype_expr(display_literal, "literal.lus")
+    comprehension = subtype_expr(display_comprehension, "comprehension.luce")
+    literal = subtype_expr(display_literal, "literal.luce")
     assert comprehension == literal, (comprehension, literal)
     assert GENERATED not in comprehension, comprehension
 

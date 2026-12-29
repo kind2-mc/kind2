@@ -610,7 +610,7 @@ only its value was selected, so an `e` with state of its own is defined outside
 the branches. For the same reason, the previous value `h` that `condact` keeps
 while `c` is false is defined outside the `else` branch, where `fby` would run
 on the clock `not c`. The regression test
-[clock_operators_with_when_and_restart.lus](https://github.com/kind2-mc/kind2/blob/main/tests/regression/success/clock_operators_with_when_and_restart.lus)
+[clock_operators_with_when_and_restart.luce](https://github.com/kind2-mc/kind2/blob/main/tests/regression/success/clock_operators_with_when_and_restart.luce)
 checks each of these implementations against a reference.
 
 ## Underspecified outputs

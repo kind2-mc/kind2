@@ -29,7 +29,7 @@
     [pre x] when [x] has no initialization).
 
     This mirrors the semantics of manually introducing such a local variable
-    (see the [when_last2.lus] example).
+    (see the [when_last2.luce] example).
  *)
 
 module A = LustreAst

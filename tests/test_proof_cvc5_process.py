@@ -51,7 +51,7 @@ misbehaviours = {
 
 
 def run_with_wrapper(tmp_path, misbehaviour):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     wrapper = tmp_path / "cvc5"
     wrapper.write_text(

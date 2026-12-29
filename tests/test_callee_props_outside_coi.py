@@ -124,7 +124,7 @@ tel
 
 def answers(tmp_path, model, subproperties, slicing):
     """The answers to the properties of the analysis of main"""
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     args = common_args | {
         "--check_subproperties": subproperties,

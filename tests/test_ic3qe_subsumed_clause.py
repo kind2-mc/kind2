@@ -26,7 +26,7 @@ tel
 
 @pytest.mark.parametrize("qe_method", ["cooper", "impl"])
 def test_proved(tmp_path, qe_method):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "30"}
     arg_list = [arg for pair in args.items() for arg in pair]

@@ -84,7 +84,7 @@ cases = [
     ],
 )
 def test_uninterpreted_sorts(tmp_path, solver, solver_exe, name):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(models[name])
     arg_list = [arg for pair in common_args.items() for arg in pair]
     proc = subprocess.run(

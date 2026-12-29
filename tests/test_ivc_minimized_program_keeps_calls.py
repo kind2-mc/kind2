@@ -40,7 +40,7 @@ def run_kind2(args, path):
 
 
 def test_minimized_program_keeps_call_arguments(tmp_path):
-    path = tmp_path / "ivc_minimized_calls.lus"
+    path = tmp_path / "ivc_minimized_calls.luce"
     path.write_text(model)
     min_dir = tmp_path / "minimized"
     run = run_kind2(

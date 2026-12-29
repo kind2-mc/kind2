@@ -51,7 +51,7 @@ tel
 
 
 def test_counterexample_relying_on_unconstrained_call_not_reported(tmp_path):
-    path = tmp_path / "rec_spurious_path.lus"
+    path = tmp_path / "rec_spurious_path.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "60", "--rec_unrollings": "3"}
     arg_list = [arg for pair in args.items() for arg in pair]

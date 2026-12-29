@@ -67,7 +67,7 @@ tel
 
 
 def run(tmp_path, lustre, arrays):
-    path = tmp_path / "rec_def_whole_array_copy.lus"
+    path = tmp_path / "rec_def_whole_array_copy.luce"
     path.write_text(lustre)
     args = common_args | {"--timeout": "60", "--smt_arrays": arrays}
     arg_list = [arg for pair in args.items() for arg in pair]

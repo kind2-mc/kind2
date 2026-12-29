@@ -44,7 +44,7 @@ tel
 
 
 def realizability_checks(tmp_path, model):
-    path = tmp_path / "refined_construction.lus"
+    path = tmp_path / "refined_construction.luce"
     path.write_text(model)
     args = common_args | contractck_args | {"--timeout": "60"}
     arg_list = [arg for pair in args.items() for arg in pair]
@@ -73,7 +73,7 @@ def test_a_node_local_carrier_leaves_the_contract_realizable(tmp_path):
 
 
 def test_no_realizability_verdict_of_a_user_constant(tmp_path):
-    path = tmp_path / "refined_construction.lus"
+    path = tmp_path / "refined_construction.luce"
     path.write_text(model)
     args = common_args | contractck_args | {"--timeout": "60"}
     arg_list = [arg for pair in args.items() for arg in pair]

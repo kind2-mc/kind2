@@ -13,7 +13,7 @@ from pathlib import Path
 
 from conftest import common_args, kind2_bin, run_timeout
 
-model = Path(__file__).parent / "regression" / "success" / "container_type_annotation_display.lus"
+model = Path(__file__).parent / "regression" / "success" / "container_type_annotation_display.luce"
 
 
 def run(*extra):

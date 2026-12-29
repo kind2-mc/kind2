@@ -49,7 +49,7 @@ def answers_of_main(model, mode=COMPOSITIONAL):
 
 def test_evaluated_calls_need_no_refinement():
     of_main = answers_of_main(
-        "success/compositional/modular/rec_eval_constant_args.lus"
+        "success/compositional/modular/rec_eval_constant_args.luce"
     )
     assert len(of_main) == 1, of_main
     assert set(of_main[0].values()) == {"valid"}, of_main[0]
@@ -57,7 +57,7 @@ def test_evaluated_calls_need_no_refinement():
 
 def test_evaluated_value_is_the_function_value():
     of_main = answers_of_main(
-        "falsifiable/compositional/modular/rec_eval_constant_args.lus"
+        "falsifiable/compositional/modular/rec_eval_constant_args.luce"
     )
     assert of_main[0]["right"] == "valid", of_main[0]
     assert of_main[0]["wrong"] == "falsifiable", of_main[0]
@@ -65,14 +65,14 @@ def test_evaluated_value_is_the_function_value():
 
 def test_function_not_proved_terminating_is_not_evaluated():
     of_main = answers_of_main(
-        "falsifiable/compositional/modular/rec_eval_not_terminating.lus"
+        "falsifiable/compositional/modular/rec_eval_not_terminating.luce"
     )
     assert of_main == [{"f4": "falsifiable"}], of_main
 
 
 def test_evaluated_calls_in_non_compositional_analysis():
     of_main = answers_of_main(
-        "success/modular/rec_eval_constant_args.lus", MODULAR
+        "success/modular/rec_eval_constant_args.luce", MODULAR
     )
     assert len(of_main) == 1, of_main
     assert set(of_main[0].values()) == {"valid"}, of_main[0]
@@ -80,7 +80,7 @@ def test_evaluated_calls_in_non_compositional_analysis():
 
 def test_evaluated_value_in_non_compositional_analysis():
     of_main = answers_of_main(
-        "falsifiable/modular/rec_eval_constant_args.lus", MODULAR
+        "falsifiable/modular/rec_eval_constant_args.luce", MODULAR
     )
     assert of_main[0]["right"] == "valid", of_main[0]
     assert of_main[0]["wrong"] == "falsifiable", of_main[0]
@@ -88,17 +88,17 @@ def test_evaluated_value_in_non_compositional_analysis():
 
 def test_not_terminating_not_evaluated_in_non_compositional_analysis():
     of_main = answers_of_main(
-        "falsifiable/modular/rec_eval_not_terminating.lus", MODULAR
+        "falsifiable/modular/rec_eval_not_terminating.luce", MODULAR
     )
     assert of_main == [{"f40": "unknown"}], of_main
 
 
 def test_calls_at_outputs_of_non_recursive_functions_are_evaluated():
     for model, mode in [
-        ("success/compositional/modular/rec_eval_non_rec_args.lus", COMPOSITIONAL),
-        ("success/modular/rec_eval_non_rec_args.lus", MODULAR),
+        ("success/compositional/modular/rec_eval_non_rec_args.luce", COMPOSITIONAL),
+        ("success/modular/rec_eval_non_rec_args.luce", MODULAR),
         (
-            "success/compositional/modular/eval_non_rec_without_rec.lus",
+            "success/compositional/modular/eval_non_rec_without_rec.luce",
             COMPOSITIONAL,
         ),
     ]:
@@ -109,7 +109,7 @@ def test_calls_at_outputs_of_non_recursive_functions_are_evaluated():
 
 def test_non_recursive_value_is_the_function_value():
     of_main = answers_of_main(
-        "falsifiable/compositional/modular/rec_eval_non_rec_args.lus"
+        "falsifiable/compositional/modular/rec_eval_non_rec_args.luce"
     )
     assert of_main[0]["right"] == "valid", of_main[0]
     assert of_main[0]["wrong"] == "falsifiable", of_main[0]
@@ -121,6 +121,6 @@ def test_calls_reading_free_global_constants_are_evaluated(arrays):
     # with the constraints on them,
     # and, without the theory of arrays, the sort of an array constant
     of_main = answers_of_main(
-        "success/modular/rec_eval_free_global_constants.lus", MODULAR | arrays
+        "success/modular/rec_eval_free_global_constants.luce", MODULAR | arrays
     )
     assert of_main == [{"f": "valid", "h": "valid", "c": "valid"}], of_main

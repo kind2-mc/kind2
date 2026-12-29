@@ -45,7 +45,7 @@ tel
 
 
 def test_invgen_certificate_includes_batch(tmp_path):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     out_dir = tmp_path / "out"
     # The one-state Boolean invariant generator alone, which proves the

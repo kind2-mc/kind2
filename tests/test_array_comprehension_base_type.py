@@ -28,7 +28,7 @@ tel
 
 
 def test_subtype_obligations(tmp_path):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "30"}
     arg_list = [arg for pair in args.items() for arg in pair]

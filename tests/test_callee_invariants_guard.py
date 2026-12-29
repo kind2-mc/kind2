@@ -24,7 +24,7 @@ model = (
     / "regression"
     / "falsifiable"
     / "modular"
-    / "callee_invariants_violated_assumption.lus"
+    / "callee_invariants_violated_assumption.luce"
 )
 
 

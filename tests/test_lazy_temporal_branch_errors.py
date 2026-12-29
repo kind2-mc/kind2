@@ -72,7 +72,7 @@ tel
 @pytest.mark.parametrize("case", cases)
 def test_lazy_temporal_branch_errors(tmp_path, case):
     model, message = cases[case]
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     arg_list = [arg for pair in common_args.items() for arg in pair]
     proc = subprocess.run(

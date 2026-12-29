@@ -66,7 +66,7 @@ tel
 def run_modular(tmp_path, model, modular="true", subproperties="true"):
     """The tops of the analyses, in order, and the answers to the properties
     of each analysis"""
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     args = common_args | {
         "--modular": modular,

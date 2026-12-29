@@ -14,7 +14,7 @@ import pytest
 from conftest import common_args, kind2_bin, run_timeout
 
 models = [
-    Path(__file__).parent / "regression" / "success" / f"{name}.lus"
+    Path(__file__).parent / "regression" / "success" / f"{name}.luce"
     for name in [
         "array_bounds_pre_time_invariant_index",
         "array_bounds_pre_update",

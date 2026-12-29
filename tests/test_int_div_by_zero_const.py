@@ -14,7 +14,7 @@ import subprocess
 
 from conftest import common_args, kind2_bin, run_timeout
 
-model = "regression/success/int_div_by_zero_const.lus"
+model = "regression/success/int_div_by_zero_const.luce"
 
 
 def test_div_by_zero_const_is_an_integer_division():

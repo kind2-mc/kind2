@@ -195,7 +195,7 @@ def summary(output):
 @pytest.mark.parametrize("name", list(models))
 def test_no_solver_error(tmp_path, name):
     model, expected = models[name]
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "30"}
     arg_list = [arg for pair in args.items() for arg in pair]

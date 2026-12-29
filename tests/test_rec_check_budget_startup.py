@@ -29,7 +29,7 @@ model = (
     Path(__file__).parent
     / "regression"
     / "falsifiable"
-    / "rec_function_record_field_checked_in_recursion.lus"
+    / "rec_function_record_field_checked_in_recursion.luce"
 )
 
 z3 = shutil.which("z3")

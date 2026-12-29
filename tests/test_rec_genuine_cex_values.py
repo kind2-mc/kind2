@@ -22,7 +22,7 @@ model = (
     Path(__file__).parent
     / "regression"
     / "falsifiable"
-    / "rec_genuine_cex_cutoff_values.lus"
+    / "rec_genuine_cex_cutoff_values.luce"
 )
 
 

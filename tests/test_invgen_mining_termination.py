@@ -38,7 +38,7 @@ model = "\n".join(
 
 
 def test_run_ends_while_invariant_generator_mines(tmp_path):
-    path = tmp_path / "many_accumulators.lus"
+    path = tmp_path / "many_accumulators.luce"
     path.write_text(model)
     arg_list = [arg for pair in common_args.items() for arg in pair]
     started = time.monotonic()

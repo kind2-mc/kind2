@@ -50,7 +50,7 @@ tel
 
 
 def run_modular(tmp_path, model, *extra):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "10", "--modular": "true"}
     arg_list = [arg for pair in args.items() for arg in pair]

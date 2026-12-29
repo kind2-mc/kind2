@@ -48,7 +48,7 @@ expected = {
 
 
 def test_array_literal_index_var(tmp_path):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "20"}
     arg_list = [arg for pair in args.items() for arg in pair]

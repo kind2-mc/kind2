@@ -79,7 +79,7 @@ def engines(path, flags):
     ],
 )
 def test_disable_ic3(tmp_path, flags, present, absent):
-    path = tmp_path / "disable_ic3.lus"
+    path = tmp_path / "disable_ic3.luce"
     path.write_text(model)
     used = engines(path, flags)
     assert present <= used, used
@@ -98,7 +98,7 @@ yices = shutil.which("yices-smt2")
     [[], ["--enable", "IC3"], ["--enable", "IC3IA"]],
 )
 def test_old_yices_disables_ic3(tmp_path, flags):
-    path = tmp_path / "disable_ic3.lus"
+    path = tmp_path / "disable_ic3.luce"
     path.write_text(model)
     # Report version 2.5.4, and let the real Yices answer everything else
     old_yices = tmp_path / "yices-smt2"

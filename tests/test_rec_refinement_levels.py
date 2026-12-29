@@ -61,12 +61,12 @@ def answers_of_main(model, limit):
     [
         # Fact(1) = 1 needs Fact(0) to be the body: two unrollings. At the
         # limit, no further refinement is tried, and the check is unknown.
-        ("rec_def_contract_unrolled.lus", 1, ["falsifiable", "unknown"]),
-        ("rec_def_contract_unrolled.lus", 2, ["falsifiable", "falsifiable", "valid"]),
-        ("rec_def_contract_unrolled.lus", 3, ["falsifiable", "falsifiable", "valid"]),
+        ("rec_def_contract_unrolled.luce", 1, ["falsifiable", "unknown"]),
+        ("rec_def_contract_unrolled.luce", 2, ["falsifiable", "falsifiable", "valid"]),
+        ("rec_def_contract_unrolled.luce", 3, ["falsifiable", "falsifiable", "valid"]),
         # Fact(3) = 6 needs Fact(0) to be the body: four unrollings
-        ("rec_def_contract_refined.lus", 2, ["falsifiable"] * 2 + ["unknown"]),
-        ("rec_def_contract_refined.lus", 4, ["falsifiable"] * 4 + ["valid"]),
+        ("rec_def_contract_refined.luce", 2, ["falsifiable"] * 2 + ["unknown"]),
+        ("rec_def_contract_refined.luce", 4, ["falsifiable"] * 4 + ["valid"]),
     ],
 )
 def test_analyses_of_caller(model, limit, expected):

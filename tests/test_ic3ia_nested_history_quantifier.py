@@ -26,11 +26,11 @@ from conftest import common_args, ic3ia_args, ic3ia_solver, kind2_bin, run_timeo
 regression = Path(__file__).parent / "regression" / "success"
 
 # The property of the issue on its own: IC3IA must not falsify it
-nested = regression / "ic3ia" / "declined" / "ic3ia_nested_history_quantifier.lus"
+nested = regression / "ic3ia" / "declined" / "ic3ia_nested_history_quantifier.luce"
 
 # The same property next to one with the history quantifier at the top level:
 # the engines must not contradict each other
-nested_and_top_level = regression / "history_nested_quantifier.lus"
+nested_and_top_level = regression / "history_nested_quantifier.luce"
 
 
 def run(path, *extra):

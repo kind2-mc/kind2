@@ -67,7 +67,7 @@ tel
 
 
 def run(tmp_path, model, solver):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     args = common_args | {"--smt_solver": solver}
     arg_list = [arg for pair in args.items() for arg in pair]
