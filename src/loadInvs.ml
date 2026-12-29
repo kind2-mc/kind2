@@ -394,13 +394,6 @@ let diff_system old_decls new_decls =
   in
   { node; sigma; vars }
 
-let has_prefix p s =
-  String.length s >= String.length p && String.sub s 0 (String.length p) = p
-
-let has_suffix x s =
-  let ls = String.length s and lx = String.length x in
-  ls >= lx && String.sub s (ls - lx) lx = x
-
 let read_cache_file path =
   match open_in path with
   | exception Sys_error _ -> None
@@ -480,7 +473,7 @@ let rec explain ~old_vars ~new_vars path st o n =
 type cache_match =
   | Exact of mapping * node_change
   | Approx of full_diff * string
-  | Unrelated(* no usable (system ...) entry *)
+  | Unrelated  (* no usable (system ...) entry *)
 
 let classify_cache sys sexps =
   match List.filter (head_is "system") sexps,
@@ -534,10 +527,22 @@ let install_cached sys sexps plan =
     ) ;
     (Some m.v_fwd, m.n_fwd)
   | Approx (fd, reason) ->
-    (* ... logging as before ... *)
+    KEvent.log L_debug
+      "Cache: system differs by more than variable names (%s)." reason ;
+    List.iter (fun (n, o, t) ->
+        KEvent.log L_debug "Cache: %s changed type %s -> %s" n o t)
+      fd.vars.retyped ;
+    List.iter (fun (n, o, f) ->
+        KEvent.log L_debug "Cache: %s changed flags '%s' -> '%s'" n o f)
+      fd.vars.reflagged ;
+    List.iter (fun (a, b) ->
+        KEvent.log L_debug "Cache: guessed rename %s -> %s" a b)
+      fd.vars.renamed ;
     (Some fd.sigma, SM.empty)
   | Unrelated ->
-    (* ... logging as before ... *)
+    KEvent.log L_debug
+      "Cache: no system recorded; keeping invariants whose variables \
+       still exist." ;
     (None, SM.empty)
 in
   let kept = ref [] and dropped = ref 0 in
@@ -567,43 +572,11 @@ in
     (List.length !kept) !dropped ;
   add_as_candidate (List.rev !kept) sys
 
-(* (abstract names, remaining entries) for each analysis in a node file. *)
-let analyses_of sexps =
-  let split rest =
-    let abstract =
-      match List.find_opt (head_is "abstract") rest with
-      | Some (HS.List (_ :: names)) ->
-        List.filter_map (function HS.Atom a -> Some (str a) | _ -> None) names
-      | _ -> []
-    in
-    (List.sort_uniq compare abstract,
-     List.filter (fun e -> not (head_is "abstract" e)) rest)
-  in
-  match
-    List.filter_map
-      (function
-        | HS.List (HS.Atom h :: rest) when str h = "analysis" -> Some rest
-        | _ -> None)
-      sexps
-  with
-  | [] -> if sexps = [] then [] else [ ([], sexps) ]  (* older single-analysis file *)
-  | l -> List.map split l
-
 let distance a b =
   let sa = SS.of_list a and sb = SS.of_list b in
   SS.cardinal (SS.union (SS.diff sa sb) (SS.diff sb sa))
 
 let rank = function Exact _ -> 0 | Approx _ -> 1 | Unrelated -> 2
-
-(* Exact structural match first, then the closest abstraction, then file order. *)
-let choose_analysis ~classify current analyses =
-  List.mapi
-    (fun i (abs, entries) ->
-       let plan = classify entries in
-       ((rank plan, distance abs current, i), (i, abs, entries, plan)))
-    analyses
-  |> List.sort (fun (k1, _) (k2, _) -> compare k1 k2)
-  |> function (_, best) :: _ -> Some best | [] -> None
 
 let show_scopes l = "[" ^ String.concat ", " l ^ "]"
 
