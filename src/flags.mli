@@ -619,7 +619,7 @@ end
 (** {2 Inductive Validity Cores} *)
 module IVC : sig
 
-  type minimize_mode = [ `DO_NOT_MINIMIZE | `VALID_LUSTRE | `CONCISE ]
+  type minimize_mode = [ `DO_NOT_MINIMIZE | `VALID_LUCENT | `CONCISE ]
   type ivc_element =
     [ `NODE_CALL | `CONTRACT_ITEM | `EQUATION | `ASSERTION | `ANNOTATIONS ]
 

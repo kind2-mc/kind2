@@ -47,7 +47,7 @@ def test_minimized_program_keeps_call_arguments(tmp_path):
         common_args
         | {
             "--ivc": "true",
-            "--minimize_program": "valid_lustre",
+            "--minimize_program": "valid_lucent",
             "--ivc_output_dir": str(min_dir),
             "--output_dir": str(tmp_path / "out"),
         },

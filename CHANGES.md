@@ -3,6 +3,7 @@
 Changes:
 - The input language of Kind 2 is now called [Lucent](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lucent/), and its files have the extension `.luce`. Files with the extension `.lus` are still accepted.
 - New value `lucent` for the option `--input_format`. The former name, `lustre`, is still accepted.
+- New value `valid_lucent` for the option `--minimize_program`. The former name, `valid_lustre`, is still accepted.
 
 Breaking changes:
 - The files that Kind 2 generates (contracts, invariants, assumptions, and minimized programs) now have the extension `.luce` instead of `.lus`; for instance, `kind2_contract.luce`.

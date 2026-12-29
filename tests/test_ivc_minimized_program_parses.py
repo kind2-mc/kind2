@@ -1,4 +1,4 @@
-"""The program written by `--minimize_program valid_lustre` is valid Lustre.
+"""The program written by `--minimize_program valid_lucent` is valid Lucent.
 
 The minimized program replaces the expressions outside the IVC with calls
 to a fresh imported node `__rand<n>`. That node was declared `opaque`, an
@@ -9,6 +9,8 @@ The model is not in the regression tree, which does not run IVC.
 """
 
 import subprocess
+
+import pytest
 
 from conftest import common_args, kind2_bin, run_timeout
 
@@ -37,7 +39,9 @@ def run_kind2(args, path):
     )
 
 
-def test_minimized_valid_lustre_program_parses(tmp_path):
+# `valid_lustre` is the former name of the value, still accepted
+@pytest.mark.parametrize("mode", ["valid_lucent", "valid_lustre"])
+def test_minimized_valid_lucent_program_parses(tmp_path, mode):
     path = tmp_path / "ivc_minimized_program.luce"
     path.write_text(model)
     min_dir = tmp_path / "minimized"
@@ -45,7 +49,7 @@ def test_minimized_valid_lustre_program_parses(tmp_path):
         common_args
         | {
             "--ivc": "true",
-            "--minimize_program": "valid_lustre",
+            "--minimize_program": mode,
             "--ivc_output_dir": str(min_dir),
             "--output_dir": str(tmp_path / "out"),
         },

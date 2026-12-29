@@ -23,7 +23,7 @@ kind2 <lucent_file> --ivc true
 - `--ivc_must_set <bool>` (default `false`) -- Compute the MUST set in addition to the IVCs
 - `--print_ivc <bool>` (default `true`) -- Print the inductive validity core computed
 - `--print_ivc_complement <bool>` (default `false`) -- Print the complement of the inductive validity core computed (= the elements that were not necessary to prove the properties)
-- `--minimize_program {no|valid_lustre|concise}` (default `no`) -- Minimize the source Lucent program according to the inductive validity core(s) computed
+- `--minimize_program {no|valid_lucent|concise}` (default `no`) -- Minimize the source Lucent program according to the inductive validity core(s) computed
 - `--ivc_output_dir <string>` (default `<INPUT_FILENAME>`) -- Output directory for the minimized programs
 - `--ivc_uc_timeout <int>` (default `0`) -- Set a timeout for each unsat core check sent to the solver
 - `--ivc_precomputed_mcs <int>` (default `0`) -- When computing all MIVCs, set a cardinality upper bound for the precomputed MCSs (helps prune space of candidates)

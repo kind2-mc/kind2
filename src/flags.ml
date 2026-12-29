@@ -1852,11 +1852,12 @@ module IVC = struct
   let print_ivc_compl () = !print_ivc_compl
 
 
-  type minimize_mode = [ `DO_NOT_MINIMIZE | `VALID_LUSTRE | `CONCISE ]
+  type minimize_mode = [ `DO_NOT_MINIMIZE | `VALID_LUCENT | `CONCISE ]
 
   let mm_of_string = function
     | "no" -> `DO_NOT_MINIMIZE
-    | "valid_lustre" -> `VALID_LUSTRE
+    (* "valid_lustre" is the former name of the value *)
+    | "valid_lucent" | "valid_lustre" -> `VALID_LUCENT
     | "concise" -> `CONCISE
     | _ -> raise (Arg.Bad "Bad value for --minimize_program")
 
@@ -1870,7 +1871,8 @@ module IVC = struct
         "\
           Minimize the source Lucent program according to the inductive validity core(s) computed@ \
           \"no\" to disable this feature (default)@ \
-          \"valid_lustre\" to replace useless expressions by a valid node call@ \
+          \"valid_lucent\" to replace useless expressions by a valid node call@ \
+          (\"valid_lustre\" is accepted as a synonym)@ \
           \"concise\" to replace useless expressions by a '_'\
         "
     )
