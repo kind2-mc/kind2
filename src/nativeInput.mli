@@ -42,6 +42,31 @@ val dump_native_to : TransSys.t -> string -> unit
 (** Dump a transition system to a file in native format *)
 val dump_native : TransSys.t -> unit
 
+(** {3 Caching invariants }*)
+
+val term_of_sexpr : HStringSExpr.t -> Term.t
+
+val pp_print_term : Format.formatter -> Term.t -> unit
+
+val structural_form : TransSys.t -> string
+
+val conv_type_of_sexpr : HStringSExpr.t -> Type.t
+
+val cache_file_prefix : unit -> string
+
+val cache_file_of_scope : string list -> string
+
+val strip_call_ids : string -> string
+
+val split_call_symbol : string -> (string * string) option
+
+val is_call_symbol : string -> bool
+
+val call_symbols : TransSys.t -> (string * string list) list
+
+val scope_atom : string list -> string
+
+val write_cache_file : string -> string list -> unit
 
 (* 
    Local Variables:

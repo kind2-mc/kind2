@@ -55,6 +55,7 @@ module RunCertif: PostAnalysis
 module RunSliceCertif: PostAnalysis
 module RunIVC: PostAnalysis
 module RunMCS: PostAnalysis
+module RunCacheInvs: PostAnalysis
 
  val run_mcs_post_analysis:
     (* Input system. *)
@@ -78,6 +79,13 @@ val run: 'a InputSystem.t -> Scope.t ->
       -> unit
     ) ->
     Analysis.results -> unit
+
+(** Caches, without minimization, the invariants of the analyses of the node
+    being analyzed when the run stops at the wallclock timeout: the running
+    one, given as its parameter and system, and the finished ones in the
+    results. *)
+val cache_invariants_at_timeout :
+  (Analysis.param * TransSys.t) option -> Analysis.results -> unit
 
 (* 
    Local Variables:

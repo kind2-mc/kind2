@@ -47,6 +47,11 @@ let child_pids = ref []
 (** Latest transition system for clean exit in case of error. *)
 let latest_trans_sys = ref None
 
+(* The parameter and system the engines of the analysis under way run on,
+   until the post-analysis of its node: what is cached if the run stops at
+   the wallclock timeout (see [PostAnalysis.cache_invariants_at_timeout]) *)
+let engines_run_on = ref None
+
 (** All the safety results this far. *)
 let all_results = ref ( Anal.mk_results () )
 
@@ -969,6 +974,8 @@ let analyze msg_setup save_results ignore_props stop_if_falsified slice_to_prop 
          had established carried over (see [RecUnrolling]). Returns the
          parameter and the system the engines ran on last. *)
       let rec run_engines param sys =
+        (* Not the analyses that post-analyses run (IVC, MCS...) *)
+        if save_results then engines_run_on := Some (param, sys) ;
         RecUnrolling.start_round sys ;
         FiniteSets.start_round () ;
 
@@ -1049,6 +1056,14 @@ let analyze msg_setup save_results ignore_props stop_if_falsified slice_to_prop 
             functions ;
           let sys', _ = ISys.trans_sys_of_analysis in_sys param' in
           TSys.transfer_results ~from:sys ~into:sys' ;
+          (* Cached invariants over the variables of the new unrollings fit
+             only the new system. Loaded after the transfer, which matches
+             properties by name, so that the statuses of the candidates of
+             [sys] are never given to different candidates of [sys'] *)
+          let sys' =
+            if Flags.read_invs () then LoadInvs.load_cached_invariants sys' param'
+            else sys'
+          in
           run_engines param' sys'
       in
 
@@ -1469,6 +1484,11 @@ let run in_sys =
           ISys.trans_sys_of_analysis in_sys param
         in
 
+        let sys =
+          if Flags.read_invs () then LoadInvs.load_cached_invariants sys param
+          else sys
+        in
+
         (* Format.printf "%a" (TSys.pp_print_subsystems true) sys; *)
 
         (* Should we run post analysis treatment? *)
@@ -1476,7 +1496,8 @@ let run in_sys =
           | Some old when TSys.equal_scope old sys |> not ->
             PostAnalysis.run in_sys (TSys.scope_of_trans_sys old) (
               analyze msg_setup false
-            ) !all_results
+            ) !all_results ;
+            engines_run_on := None
           | _ -> ()
         ) ;
 
@@ -1507,6 +1528,7 @@ let run in_sys =
           ) !all_results
           | _ -> ()
         ) ;
+        engines_run_on := None ;
         latest_trans_sys := None
       )
     in
@@ -1560,7 +1582,10 @@ let run in_sys =
       post_clean_exit_safety_results in_sys `Supervisor Exit
 
     ) with
-    | TimeoutWall -> on_exit_safety_results in_sys `Supervisor TimeoutWall
+    | TimeoutWall ->
+      (* The post-analysis of the node under way did not run *)
+      PostAnalysis.cache_invariants_at_timeout !engines_run_on !all_results ;
+      on_exit_safety_results in_sys `Supervisor TimeoutWall
     | e -> (
       handle_exception `Supervisor e;
       on_exit_safety_results in_sys `Supervisor e

@@ -922,6 +922,187 @@ module RunMCS: PostAnalysis = struct
     )
 end
 
+(* Input newest first. Keeps the newest entry per key, returns oldest first. *)
+let dedupe_by_key items =
+  let seen = Hashtbl.create 8 in
+  List.filter
+    (fun (k, _) ->
+       if Hashtbl.mem seen k then false else (Hashtbl.add seen k () ; true))
+    items
+  |> List.rev
+
+let analysis_kind = function
+  | Analysis.ContractCheck _ -> "contract-check"
+  | Analysis.First _ -> "first"
+  | Analysis.Refinement _ -> "refinement"
+  | _ -> "other"
+
+let analysis_text ~kind ~abstract ~system ~invs =
+  String.concat "\n"
+    ( [ "(analysis";
+        "(kind " ^ kind ^ ")";
+        "(abstract" ^ String.concat "" (List.map (fun a -> " " ^ a) abstract) ^ ")";
+        system ]
+      @ invs
+      @ [ ")" ] )
+
+  
+
+module CacheInvs = struct
+  let name = "cacheinvs"
+  let title = "cache invariants"
+  let is_active () = Flags.cache_invs ()
+
+  let sv_key sv = Format.asprintf "%a" StateVar.pp_print_state_var sv
+
+  let pp_inv fmt inv =
+    let svs = Term.state_vars_of_term inv |> StateVar.StateVarSet.elements in
+    Format.fprintf fmt "(inv (%a) %a)"
+      (pp_print_list
+         (fun fmt sv ->
+            (* The debug printer tells signed and unsigned machine
+               integers apart (see [LoadInvs.type_text]) *)
+            Format.fprintf fmt "(%s %a)" (sv_key sv)
+              Type.pp_print_type_debug (StateVar.type_of_state_var sv))
+         "@ ")
+      svs
+      NativeInput.pp_print_term inv
+
+  (* Only one-state invariants are cached: a two-state one (offsets -1
+     and 0) cannot be printed in the native format, and the loader adds
+     candidates as one-state terms. *)
+  let one_state inv =
+    match Term.var_offsets_of_term inv with
+    | Some lo, Some hi -> Numeral.equal lo hi
+    | _ -> true
+
+  let inv_line inv =
+    NativeInput.strip_call_ids (Format.asprintf "%a" pp_inv inv)
+
+  (* All the one-state invariants of [sys], unminimized. *)
+  let all_invariants sys =
+    TSys.get_invariants sys |> Invs.get_os |> Term.TermSet.elements
+
+  (* Some property of [sys] is not proved: minimization would keep only what
+     the proved ones need. *)
+  let some_unproved sys =
+    TSys.get_properties sys
+    |> List.exists (fun p ->
+        not (Property.is_candidate p)
+        && (match p.Property.prop_status with
+            | Property.PropInvariant _ -> false
+            | _ -> true))
+
+  (* The invariants to cache for [sys]: the minimized ones if every property
+     is proved and minimization succeeds, all of them otherwise. *)
+  let invariants_to_cache ~minimize sys =
+    if not minimize || some_unproved sys then all_invariants sys
+    else
+      try snd (CertifChecker.minimize_invariants sys None None) with
+      | (TimeoutWall | Signal _) as e -> raise e
+      | e ->
+        let msg =
+          match e with
+          | CertifChecker.CouldNotProve err -> Format.asprintf "%t" err
+          | e -> Printexc.to_string e
+        in
+        KEvent.log L_info
+          "Could not minimize the invariants of one analysis of this node \
+           (%s); caching all of them." msg ;
+        all_invariants sys
+
+  (* Writes the cache file of the node analyzed by [variants], a list of
+     analyses of the node, newest first. With [~keep_others], sections of the
+     current file for analyses not in [variants] are kept. A section with no
+     invariant never replaces one with invariants. *)
+  let write_node ~minimize ~keep_others scope variants =
+    mk_dir (Flags.output_dir ()) ;
+    let path = NativeInput.cache_file_of_scope scope in
+    let old = LoadInvs.cached_sections path in
+    let sections, failed =
+      variants
+      |> List.map (fun (param, sys) ->
+          ((analysis_kind param, LoadInvs.abstraction_key param), sys))
+      |> dedupe_by_key
+      |> List.fold_left
+        (fun (ok, bad) ((kind, abstract) as key, sys) ->
+           try
+             let invs =
+               invariants_to_cache ~minimize sys |> List.filter one_state
+             in
+             let text =
+               match invs, List.find_opt (fun (k, n, _) -> k = key && n > 0) old with
+               | [], Some (_, _, text) -> text
+               | _ ->
+                 analysis_text ~kind ~abstract
+                   ~system:(NativeInput.structural_form sys)
+                   ~invs:(List.map inv_line invs)
+             in
+             ((key, text) :: ok, bad)
+           with
+           | (TimeoutWall | Signal _) as e -> raise e
+           | e -> (ok, Printexc.to_string e :: bad))
+        ([], [])
+    in
+    let sections = List.rev sections in
+    let sections =
+      if not keep_others then sections
+      else
+        List.filter_map
+          (fun (k, _, text) ->
+             if List.mem_assoc k sections then None else Some (k, text))
+          old
+        @ sections
+    in
+    List.iter
+      (fun msg ->
+         KEvent.log L_warn "Could not cache one analysis of this node:@ %s" msg)
+      failed ;
+    if sections <> [] then
+      NativeInput.write_cache_file path (List.map snd sections)
+
+  let run _in_sys param _ results =
+    let top = (Analysis.info_of_param param).Analysis.top in
+    let past = try Analysis.results_find top results with Not_found -> [] in
+    match past with
+    | [] -> Ok ()
+    | newest :: _ ->
+      if not (Flags.cache_invs ()) then Ok ()
+      else (
+        write_node ~minimize:true ~keep_others:false
+          (TSys.scope_of_trans_sys newest.Analysis.sys)
+          (List.map (fun r -> (r.Analysis.param, r.Analysis.sys)) past) ;
+        Ok ())
+end
+
+module RunCacheInvs : PostAnalysis = CacheInvs
+
+(* Called when the run stops at the wallclock timeout, before the
+   post-analysis of the node being analyzed. Its analyses, the one running
+   ([current]) and the finished ones in [results], are cached without
+   minimization. *)
+let cache_invariants_at_timeout current results =
+  if Flags.cache_invs () then
+    match current with
+    | None -> ()
+    | Some (param, sys) -> (
+      try
+        let top = (Analysis.info_of_param param).Analysis.top in
+        let past =
+          try Analysis.results_find top results with Not_found -> []
+        in
+        CacheInvs.write_node ~minimize:false ~keep_others:true
+          (TSys.scope_of_trans_sys sys)
+          ((param, sys)
+           :: List.map (fun r -> (r.Analysis.param, r.Analysis.sys)) past) ;
+        KEvent.log L_note
+          "Timeout: cached the invariants found so far for %a, without \
+           minimization."
+          Scope.pp_print_scope_internal top
+      with e ->
+        KEvent.log L_warn "Could not cache invariants at timeout: %s"
+          (Printexc.to_string e))
+
 (** List of post-analysis modules. *)
 let post_analysis = [
   (module RunInvPrint: PostAnalysis) ;
@@ -932,6 +1113,7 @@ let post_analysis = [
   (module RunTestGen: PostAnalysis) ;
   (module RunAssumptionGen: PostAnalysis) ;
   (module RunMCS: PostAnalysis) ;
+  (module RunCacheInvs: PostAnalysis) ;
 ]
 
 (** Runs the post-analysis things on a system and its results.
@@ -972,7 +1154,12 @@ let run i_sys top analyze results =
                 | Error err -> KEvent.log L_warn "@[<v>%t@]" err
               ) ;
               KEvent.log_post_analysis_end ()
-            with e ->
+            with
+            | (TimeoutWall | Signal _) as e ->
+              (* The timer fires only once: let the timeout stop the run *)
+              KEvent.log_post_analysis_end () ;
+              raise e
+            | e ->
               (* Notify exception and move to next post-analysis *)
               log_exn e;
               KEvent.log_post_analysis_end () ;
@@ -981,7 +1168,12 @@ let run i_sys top analyze results =
           SMTSolver.destroy_all ()
         )
     )
-  ) with e -> ( log_exn e ) ;
+  ) with
+  | (TimeoutWall | Signal _) as e ->
+    post () ;
+    SMTSolver.destroy_all () ;
+    raise e
+  | e -> ( log_exn e ) ;
   post () ;
   SMTSolver.destroy_all ()
 
