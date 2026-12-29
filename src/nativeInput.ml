@@ -867,16 +867,34 @@ let is_digits s =
       String.iter (function '0'..'9' -> () | _ -> ok := false) s ;
       !ok)
 
-(* "__node_init_<node>_<id>" -> Some "__node_init_<node>". Tokens that already
-   lack an ID, or are not call symbols, give None. *)
+(* Splits [s] at its last '_' into the part before it and a numeral after it,
+   if there is one. *)
+let split_numeral_suffix s =
+  match String.rindex_opt s '_' with
+  | Some i when i + 1 < String.length s ->
+    let num = String.sub s (i + 1) (String.length s - i - 1) in
+    if is_digits num then Some (String.sub s 0 i, num) else None
+  | _ -> None
+
+(* "__node_init_<node>_<id>" -> Some "__node_init_<node>". The symbols of an
+   unrolling of a recursive function end in "_<id>_rec_<n>" (see
+   [LustreTransSys]): the ID is removed and the unrolling tag kept, giving
+   "__node_init_<node>_rec_<n>". Tokens that already lack an ID, or are not
+   call symbols, give None. *)
 let strip_call_id tok =
   if not (is_call_symbol tok) then None
   else
-    match String.rindex_opt tok '_' with
-    | Some i when i + 1 < String.length tok ->
-      if is_digits (String.sub tok (i + 1) (String.length tok - i - 1))
-      then Some (String.sub tok 0 i) else None
-    | _ -> None
+    match split_numeral_suffix tok with
+    | None -> None
+    | Some (before, n) -> (
+      let rec_suffix = "_rec" in
+      let lb = String.length before and lr = String.length rec_suffix in
+      if lb > lr && String.sub before (lb - lr) lr = rec_suffix then
+        match split_numeral_suffix (String.sub before 0 (lb - lr)) with
+        | Some (base, _id) -> Some (base ^ rec_suffix ^ "_" ^ n)
+        (* A node whose own name ends in "_rec" *)
+        | None -> Some before
+      else Some before)
 
 let map_tokens f s =
   let n = String.length s in
