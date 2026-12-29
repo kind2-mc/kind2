@@ -966,7 +966,15 @@ module RunCacheInvs : PostAnalysis = struct
       svs
       NativeInput.pp_print_term inv
 
-    let inv_line inv =
+  (* Only one-state invariants are cached: a two-state one (offsets -1
+     and 0) cannot be printed in the native format, and the loader adds
+     candidates as one-state terms. *)
+  let one_state inv =
+    match Term.var_offsets_of_term inv with
+    | Some lo, Some hi -> Numeral.equal lo hi
+    | _ -> true
+
+  let inv_line inv =
     NativeInput.strip_call_ids (Format.asprintf "%a" pp_inv inv)
 
   let run _in_sys param _ results =
@@ -994,7 +1002,7 @@ module RunCacheInvs : PostAnalysis = struct
                  let text =
                    analysis_text ~kind ~abstract
                      ~system:(NativeInput.structural_form sys)
-                     ~invs:(List.map inv_line invs)
+                     ~invs:(List.map inv_line (List.filter one_state invs))
                  in
                  (text :: ok, bad)
                with
@@ -1020,6 +1028,7 @@ module RunCacheInvs : PostAnalysis = struct
           Ok ()
       end
 end
+
 (** List of post-analysis modules. *)
 let post_analysis = [
   (module RunInvPrint: PostAnalysis) ;
