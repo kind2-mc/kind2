@@ -172,7 +172,7 @@ let dump_contract_for_assumption in_sys scope assumption path contract_name =
 
   )
   | None ->
-    KEvent.log L_error "Assumption dump is only supported for Lustre models"
+    KEvent.log L_error "Assumption dump is only supported for Lucent models"
 
 
 let create_assumpion_init fmt_assump sys solver vars fp prop =

@@ -277,7 +277,7 @@ module RunAssumptionGen: PostAnalysis = struct
           let contract_name = Names.contract_name top in
           let path =
             Filename.concat
-              output_dir (Format.sprintf "%s.lus" contract_name)
+              output_dir (Format.sprintf "%s.luce" contract_name)
           in
           let scope = TSys.scope_of_trans_sys sys in
           KEvent.log L_note "Dumping assumption to `%s`..." path ;
@@ -338,10 +338,10 @@ module RunAssumptionGen: PostAnalysis = struct
   
     if contains_invalid_char name invalid then (
       let l, c = get_line_and_column prop in
-      Format.asprintf "%sl%dc%d.lus" prefix l c
+      Format.asprintf "%sl%dc%d.luce" prefix l c
     )
     else (
-      Format.asprintf "%s.lus" prop_name
+      Format.asprintf "%s.luce" prop_name
     )
 
   let run in_sys param _ results =
@@ -746,7 +746,7 @@ module RunIVC: PostAnalysis = struct
                   | str -> str
                 in
                 (try Unix.mkdir dir 0o755 with _ -> ()) ;
-                let filename = Filename.concat dir (Format.asprintf "%a_%n.lus" pp_print_properties props !nb) in
+                let filename = Filename.concat dir (Format.asprintf "%a_%n.luce" pp_print_properties props !nb) in
                 let print_channel out =
                   let fmt = Format.formatter_of_out_channel out in
                   LustreAst.pp_print_program fmt

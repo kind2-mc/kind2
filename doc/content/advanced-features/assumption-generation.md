@@ -13,7 +13,7 @@ by Kind 2,
 pinpoint the cause, and identify possible restrictions
 on the environment that the properties need in order to hold ---which were perhaps assumed by the designer but were not made explicit.
 
-For instance, consider the following Lustre program:
+For instance, consider the following Lucent program:
 
 ```lustre
 node Arbiter (s1,s2: bool; e1,e2:int) returns(o: int);

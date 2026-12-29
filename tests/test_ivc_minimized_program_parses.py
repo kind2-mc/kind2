@@ -51,7 +51,7 @@ def test_minimized_valid_lustre_program_parses(tmp_path):
         },
         path,
     )
-    minimized = sorted(min_dir.glob("*.lus"))
+    minimized = sorted(min_dir.glob("*.luce"))
     assert minimized, run.stdout
     for program in minimized:
         assert "__rand" in program.read_text(), program.read_text()

@@ -11,7 +11,7 @@ guarantees, mode requires, and mode ensures.
 To use the contract monitor, run:
 
 ```text
-kind2 --enable contract_monitor <lustre_file> --monitor_trace_file <input_file>
+kind2 --enable contract_monitor <lucent_file> --monitor_trace_file <input_file>
 ```
 
 You can specify the number of steps to run with the option `--monitor_steps <int>`.
@@ -89,7 +89,7 @@ Using a JSON file contianing a full execution trace:
 ```
 
 ```text
-kind2 --enable contract_monitor stopwatch.lus 
+kind2 --enable contract_monitor stopwatch.luce 
 --monitor_trace_file stopwatch_trace.json --monitor_steps 6
 ```
 

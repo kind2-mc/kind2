@@ -68,7 +68,7 @@ More precisely, it accepts fewer execution traces than its contract does. Hence
 anything proved with the abstraction of `sub` is still valid after refinement,
 and Kind 2 will use these results right away.
 
-A [recursive function]({{< relref "/inputs-and-outputs/lustre#how-recursive-functions-are-analyzed" >}})
+A [recursive function]({{< relref "/inputs-and-outputs/lucent#how-recursive-functions-are-analyzed" >}})
 is refined the same way, in steps. In a compositional analysis its contract
 stands in for its recursive calls; once its own analysis has proved that
 contract, refining a call to it from another node or function first unrolls

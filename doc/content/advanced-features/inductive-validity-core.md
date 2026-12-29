@@ -10,7 +10,7 @@ prove all valid properties.
 To enable inductive validity core generation, run
 
 ```text
-kind2 <lustre_file> --ivc true
+kind2 <lucent_file> --ivc true
 ```
 
 ## Options
@@ -23,14 +23,14 @@ kind2 <lustre_file> --ivc true
 - `--ivc_must_set <bool>` (default `false`) -- Compute the MUST set in addition to the IVCs
 - `--print_ivc <bool>` (default `true`) -- Print the inductive validity core computed
 - `--print_ivc_complement <bool>` (default `false`) -- Print the complement of the inductive validity core computed (= the elements that were not necessary to prove the properties)
-- `--minimize_program {no|valid_lustre|concise}` (default `no`) -- Minimize the source Lustre program according to the inductive validity core(s) computed
+- `--minimize_program {no|valid_lustre|concise}` (default `no`) -- Minimize the source Lucent program according to the inductive validity core(s) computed
 - `--ivc_output_dir <string>` (default `<INPUT_FILENAME>`) -- Output directory for the minimized programs
 - `--ivc_uc_timeout <int>` (default `0`) -- Set a timeout for each unsat core check sent to the solver
 - `--ivc_precomputed_mcs <int>` (default `0`) -- When computing all MIVCs, set a cardinality upper bound for the precomputed MCSs (helps prune space of candidates)
 
 ## Example
 
-Let's consider the following Lustre code:
+Let's consider the following Lucent code:
 
 ```lustre
 contract fSpec(u,v: real) returns(r: real);
@@ -66,7 +66,7 @@ If we are interesting in determining which guarantees of the contract `fSpec` of
 we should run this command:
 
 ```text
-kind2 <lustre_file> --ivc true --ivc_category contracts --ivc_only_main_node false --compositional true
+kind2 <lucent_file> --ivc true --ivc_category contracts --ivc_only_main_node false --compositional true
 ```
 
 - `--ivc_category contracts`: because we are only interested in minimizing the contract `fSpec`
@@ -101,7 +101,7 @@ tel;
 ```
 
 ```text
-kind2 <lustre_file> --ivc true --ivc_category annotations --ivc_only_main_node false --compositional true
+kind2 <lucent_file> --ivc true --ivc_category annotations --ivc_only_main_node false --compositional true
 ```
 
 We obtain the following inductive validity core:
@@ -117,7 +117,7 @@ IVC (1 elements):
 If we want to compute ALL the minimal inductive validity cores, we can use the following flags:
 
 ```text
-kind2 <lustre_file> --ivc true --ivc_all true
+kind2 <lucent_file> --ivc true --ivc_all true
 ```
 
 - `--ivc_all true`: specify that we want to compute all the IVCs

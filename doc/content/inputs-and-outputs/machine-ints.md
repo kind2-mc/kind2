@@ -100,7 +100,7 @@ f = (sint@<8> 10) - (sint@<8> -5);
 Division and modulo on signed machine integers round the quotient towards zero
 and give the remainder the sign of the dividend, as C does: `(sint@<8> -7) div
 (sint@<8> 2)` is `-3` and `(sint@<8> -7) mod (sint@<8> 2)` is `-1`. Note that
-this differs from the [Euclidean definition]({{< relref "/inputs-and-outputs/lustre#integer-division-and-modulo" >}})
+this differs from the [Euclidean definition]({{< relref "/inputs-and-outputs/lucent#integer-division-and-modulo" >}})
 used by `div` and `mod` on the unbounded `int` type, where the same quotient
 is `-4` and the same remainder is `1`.
 
@@ -172,7 +172,7 @@ b = uint8 0;
 
 Currently, only SMT solvers cvc5 and Z3 support logics that allows
 the usage of integers and machine integers together. To use any of
-the other supported SMT solvers, the Lustre input must contain only
+the other supported SMT solvers, the Lucent input must contain only
 machine integers.
 
 Moreover, the IC3QE engine requires either cvc5 or Z3,

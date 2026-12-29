@@ -4,7 +4,7 @@ weight: 11
 ---
 
 Kind 2 provides an option to check the realizability of contracts and refinement types.
-When an input model includes [imported nodes]({{< relref "/inputs-and-outputs/lustre#the-imported-keyword" >}}) or
+When an input model includes [imported nodes]({{< relref "/inputs-and-outputs/lucent#the-imported-keyword" >}}) or
 [refinement types]({{< relref "/inputs-and-outputs/refinement-types" >}}),
 it is particularly important to verify that
 their associated contracts are realizable, i.e.,
@@ -15,7 +15,7 @@ the component can produce to meet the contract guarantees.
 To check the contracts of nodes and functions, run:
 
 ```text
-kind2 --enable CONTRACTCK <lustre_file>
+kind2 --enable CONTRACTCK <lucent_file>
 ```
 
 You can specify a particular node or function to analyze using

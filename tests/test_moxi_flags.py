@@ -39,6 +39,7 @@ def test_kmoxi_usage_describes_moxi():
     _, out = run(kmoxi_bin, ["--help"])
     assert "MoXI model" in out, out
     assert "Lustre" not in out, out
+    assert "Lucent" not in out, out
     # The global flags kmoxi keeps, and the ones it does not
     for flag in ("--timeout", "--enable", "--color", "--only_parse"):
         assert flag in out, flag
@@ -48,7 +49,7 @@ def test_kmoxi_usage_describes_moxi():
 
 def test_kind2_usage_unchanged():
     _, out = run(kind2_bin, ["--help"])
-    assert "Lustre program" in out, out
+    assert "Lucent program" in out, out
     assert "--lus_main" in out, out
 
 

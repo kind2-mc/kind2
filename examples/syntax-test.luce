@@ -13,7 +13,7 @@
 
 -- Include file, the name must be in quotes, the path is relative to
 -- this file. This directive can be anywhere in the file.
-include "inc.lus"
+include "inc.luce"
 
 -- ------------------------------------------------------------
 -- Type declarations

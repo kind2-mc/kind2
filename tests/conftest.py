@@ -118,7 +118,7 @@ test_args = {
 
 # Extra files to test with a fixed expected result, as (path, expected) pairs
 extra_files = [
-    (Path("../examples/syntax-test.lus").resolve(), "falsifiable"),
+    (Path("../examples/syntax-test.luce").resolve(), "falsifiable"),
 ]
 
 # Tests under a directory with this name pin the engine to IC3IA, so that they
@@ -212,9 +212,9 @@ contractck_declined_codes = ic3ia_declined_codes
 
 def pytest_collect_file(parent, file_path: Path):
     try:
-        # We only want to collect lustre files which live under the regression dir
+        # We only want to collect Lucent files which live under the regression dir
         relative_path = file_path.relative_to(regression_dir)
-        if file_path.suffix == ".lus":
+        if file_path.suffix in (".luce", ".lus"):
             return LustreFile.from_parent(
                 parent, path=file_path, expected=str(relative_path.parents[-2])
             )

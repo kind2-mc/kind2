@@ -5,14 +5,14 @@ weight: 7
 
 The interpreter is a special mode where Kind 2 reads input values from
 a file and prints the computed values for the output and local variables
-of a node at each step. If the Lustre file contains two or more top nodes,
+of a node at each step. If the Lucent file contains two or more top nodes,
 a single node must be selected with either the command-line option `--lus_main <node_name>` or
-a single `--%MAIN` annotation in the Lustre file.
+a single `--%MAIN` annotation in the Lucent file.
 
 To use the interpreter, run:
 
 ```text
-kind2 --enable interpreter <lustre_file> --interpreter_input_file <input_file>
+kind2 --enable interpreter <lucent_file> --interpreter_input_file <input_file>
 ```
 
 You can specify the number of steps to run with the option `--interpreter_steps <int>`.

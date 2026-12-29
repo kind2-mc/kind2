@@ -12,11 +12,11 @@ class="align-middle" alt="release" />](https://github.com/kind2-mc/kind2/release
 
 
 [Kind 2](http://kind.cs.uiowa.edu/) is a multi-engine, parallel,
-SMT-based automatic model checker for safety properties of Lustre programs.
+SMT-based automatic model checker for safety properties of Lucent programs.
 
 Kind 2 is a command-line tool.
-It takes as input a Lustre file annotated with properties to be proven
-invariant (see [Kind 2 Input](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lustre/)), and
+It takes as input a Lucent file (extension `.luce`) annotated with properties to be proven
+invariant (see [Kind 2 Input](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lucent/)), and
 outputs which of the properties are true for all inputs, as well as an input
 sequence for those properties that are falsified. To ease processing by
 external tools, Kind 2 can output its results in JSON and XML formats
@@ -153,7 +153,7 @@ docker run -v <absolute_path_to_folder>:/lus kind2/kind2:dev <options> /lus/<you
 where
 
 - `<absolute_path_to_folder>` is the absolute path to the folder your file is in,
-- `<your_file>` is the lustre file you want to run Kind 2 on, and
+- `<your_file>` is the Lucent file you want to run Kind 2 on, and
 - `<options>` are some Kind 2 options of your choice.
 
 **N.B.**

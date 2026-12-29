@@ -22,8 +22,8 @@ page's front matter, mirroring the original Sphinx `toctree` order.
 
 ## Code blocks
 
-Lustre examples go in ` ```lustre ` fences. Hugo's highlighter (Chroma) has no
-Lustre lexer and cannot load a custom one, so these are highlighted in the
+Lucent examples go in ` ```lustre ` fences. Hugo's highlighter (Chroma) has no
+Lucent lexer and cannot load a custom one, so these are highlighted in the
 browser by `assets/js/lustre-highlight.js`; `layouts/_markup/render-codeblock-lustre.html`
 emits the markup Chroma would have produced, which keeps the theme's light and
 dark styles applying unchanged. The keyword lists in the script come from

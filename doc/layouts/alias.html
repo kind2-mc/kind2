@@ -1,0 +1,12 @@
+{{- /* Hugo's default redirect drops the fragment of the URL. Keep it, so that
+       links to a section of a renamed page still reach the section. */ -}}
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <title>{{ .Permalink }}</title>
+    <link rel="canonical" href="{{ .Permalink }}">
+    <meta charset="utf-8">
+    <script>location.replace({{ .Permalink }} + location.hash);</script>
+    <noscript><meta http-equiv="refresh" content="0; url={{ .Permalink }}"></noscript>
+  </head>
+</html>

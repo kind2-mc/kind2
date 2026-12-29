@@ -1,23 +1,33 @@
+# Unreleased
+
+Changes:
+- The input language of Kind 2 is now called [Lucent](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lucent/), and its files have the extension `.luce`. Files with the extension `.lus` are still accepted.
+- New value `lucent` for the option `--input_format`. The former name, `lustre`, is still accepted.
+
+Breaking changes:
+- The files that Kind 2 generates (contracts, invariants, assumptions, and minimized programs) now have the extension `.luce` instead of `.lus`; for instance, `kind2_contract.luce`.
+
+
 # Kind 2 v4.0.0
 
 New features:
 - [Algebraic datatypes](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/algebraic-datatypes/): recursive and polymorphic ADTs, constructors, testers and selectors, ADTs over abstract types, and `match` with nested patterns plus exhaustiveness and redundancy checks. Every selector use gets a proof obligation.
-- [Recursive functions](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lustre/#recursive-functions) (`rec`), including mutual recursion: termination is proved with a required `decreases` clause, over integers, ADTs or tuples (ordered lexicographically).
-- [Lemmas](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lustre/#lemmas) (`lemma`): proofs by induction through call statements. A lemma without a body is assumed rather than proved.
+- [Recursive functions](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lucent/#recursive-functions) (`rec`), including mutual recursion: termination is proved with a required `decreases` clause, over integers, ADTs or tuples (ordered lexicographically).
+- [Lemmas](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lucent/#lemmas) (`lemma`): proofs by induction through call statements. A lemma without a body is assumed rather than proved.
 - [Array comprehensions](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/arrays/#array-comprehensions): `(e foreach i)^n`, multi-dimensional, with index bounds such as `foreach i < n`. `foreach` is now a reserved word.
 - New types [`iset<T>` and `imap<K, V>`](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/sets/#possibly-infinite-sets) for sets and maps that may be infinite. Types `set<T>` and `map<K, V>` are now [finite](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/sets/#finiteness).
 - New [subset and superset](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/sets/) operators `<=`, `<`, `>=`, and `>` on sets.
-- Support for node calls and temporal expressions in `when` branches (lazy [conditional expressions](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lustre/#conditional-expressions) and [blocks](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lustre/#when-blocks)). Equations and `else` branches can now be [optionally left out](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lustre/#omitting-equations-in-when-blocks-within-frame-blocks) within frame blocks.
-- New [`last` operator](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lustre/#the-last-operator) in frame blocks.
-- New [restart expressions and blocks](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lustre/#restart).
-- Support for Lustre V6 binary [`fby` operator](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lustre/#the-fby-operator).
+- Support for node calls and temporal expressions in `when` branches (lazy [conditional expressions](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lucent/#conditional-expressions) and [blocks](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lucent/#when-blocks)). Equations and `else` branches can now be [optionally left out](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lucent/#omitting-equations-in-when-blocks-within-frame-blocks) within frame blocks.
+- New [`last` operator](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lucent/#the-last-operator) in frame blocks.
+- New [restart expressions and blocks](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lucent/#restart).
+- Support for Lustre V6 binary [`fby` operator](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lucent/#the-fby-operator).
 - New option `-ijson` for printing [incremental JSON output](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/machine-readable-output/#incremental-json-format).
 - New option `--print_container_limit` that limits how many elements of an array are printed in the terminal. Current default `5`; use `-1` to print all elements.
 
 Improvements:
 - [Array accesses and updates](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/arrays/#out-of-bounds-accesses) now generate proof obligations.
 - Fixes:
-  * [Integer `div` and `mod`](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lustre/#integer-division-and-modulo) on constants follow SMT-LIB's Euclidean definition, and constant folding uses arbitrary precision.
+  * [Integer `div` and `mod`](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lucent/#integer-division-and-modulo) on constants follow SMT-LIB's Euclidean definition, and constant folding uses arbitrary precision.
   * JSON and XML output is now properly escaped and well-formed.
   * Passing `--disable IC3` now actually disables both IC3 engines.
 - Several optimizations in the verification engines.
@@ -25,7 +35,7 @@ Improvements:
 Breaking changes:
 - [Proof production](https://kind.cs.uiowa.edu/docs/main/user/advanced-features/proofs/) (`--proof true`) now requires cvc5 1.5.0.
 - Removed: `merge`, sampling operator `when` (`e when c`), `current`, `activate`, `condact`, and `(restart N every r)(args)`.
-  See the [documentation](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lustre/#restart) for alternatives.
+  See the [documentation](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/lucent/#restart) for alternatives.
 - Removed: [element-wise array definitions](https://kind.cs.uiowa.edu/docs/main/user/inputs-and-outputs/arrays/#element-wise-definitions) `A[i] = e`. Use comprehensions or recursive functions instead.
 - Removed: support for Yices 1.
 - The `--smt_trace` option now takes a boolean value.

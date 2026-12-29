@@ -22,7 +22,7 @@ on an enumerated clock does:
 o = when c = A then x else w + 1;
 ```
 
-With more values, a [cond block]({{< relref "/inputs-and-outputs/lustre#cond-blocks" >}})
+With more values, a [cond block]({{< relref "/inputs-and-outputs/lucent#cond-blocks" >}})
 gives one branch per value:
 
 ```lustre
@@ -34,5 +34,5 @@ end
 ```
 
 A temporal operator or a node call in a branch only advances at the steps at
-which the branch is selected (see [Restart]({{< relref "/inputs-and-outputs/lustre#restart" >}})
+which the branch is selected (see [Restart]({{< relref "/inputs-and-outputs/lucent#restart" >}})
 for the correspondence with the clock operators of Lustre).

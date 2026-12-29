@@ -11,10 +11,10 @@
 (package
  (name kind2)
  (synopsis
-   "Multi-engine, parallel, SMT-based automatic model checker for safety properties of Lustre programs")
+   "Multi-engine, parallel, SMT-based automatic model checker for safety properties of Lucent programs")
  (description "Kind 2 is an open-source, multi-engine, SMT-based automatic model checker for safety properties of finite-state
-or infinite-state synchronous reactive systems expressed as in an extension of the Lustre language.
-In its basic configuration it takes as input a Lustre file annotated with properties to be proven invariant,
+or infinite-state synchronous reactive systems expressed in Lucent, an extension of the Lustre language.
+In its basic configuration it takes as input a Lucent file annotated with properties to be proven invariant,
 and outputs for each property either a confirmation or a counterexample, i.e., a sequence inputs that falsifies the property.
 More advanced features include contract-based compositional verification, proof generation for proven properties, and contract-based test generation.")
  (homepage "https://kind.cs.uiowa.edu")

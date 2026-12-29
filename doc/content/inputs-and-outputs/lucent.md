@@ -1,17 +1,24 @@
 ---
 title: "Kind 2 Input"
 weight: 2
+aliases:
+  - /inputs-and-outputs/lustre/
 ---
-Kind 2 reads input models written in an extension of the dataflow Lustre language
-(see this [primer]({{< relref "/lucent-primer" >}}) for
-a quick introduction to the Lustre language).
-Kind 2 supports most of the Lustre V4 syntax and some elements of Lustre V6.
-See the file [examples/syntax-test.lus](https://github.com/kind2-mc/kind2/blob/main/examples/syntax-test.lus) for
+Kind 2 reads input models written in Lucent, and extension of the 
+dataflow language Lustre (see this [primer]({{< relref "/lucent-primer" >}}) for
+a quick introduction to Lucent).
+Lucent supports most of the Lustre V4 syntax and some elements of Lustre V6.
+
+Lucent models are stored in files with the extension `.luce`. Kind 2 also
+accepts files with the extension `.lus`, traditionally used for Lustre, and
+reads them in the same way.
+
+See the file [examples/syntax-test.luce](https://github.com/kind2-mc/kind2/blob/main/examples/syntax-test.luce) for
 examples of all supported language constructs.
 
 ## Properties and top-level node
 
-To specify an invariant property to verify in a Lustre node, add the following annotation in the body (*i.e.* between keywords `let` and `tel`) of the node:
+To specify an invariant property to verify in a Lucent node, add the following annotation in the body (*i.e.* between keywords `let` and `tel`) of the node:
 
 ```lustre
 --%PROPERTY ["<name>"] <bool_expr> ;
@@ -23,7 +30,7 @@ or, use a `check` statement:
 check ["<name>"] <bool_expr> ;
 ```
 
-where `<name>` is an identifier for the property and `<bool_expr>` is a Boolean Lustre expression.
+where `<name>` is an identifier for the property and `<bool_expr>` is a Boolean Lucent expression.
 
 In addition to invariant properties, Kind 2 also accepts dedicated syntax for
 checking the existence of a witness.
@@ -105,7 +112,7 @@ let
 tel
 ```
 
-Kind 2 produces the following on standard output when run with the default options (`kind2 <file_name.lus>`):
+Kind 2 produces the following on standard output when run with the default options (`kind2 <file_name.luce>`):
 
 ```text
 kind2 v1.5.1
@@ -238,7 +245,7 @@ or
 
 ### External syntax
 
-A contract node is very similar to a traditional lustre node. The two
+A contract node is very similar to a regular Lucent node. The two
 differences are that
 
 - it starts with `contract` instead of `node`, and
@@ -447,7 +454,7 @@ then `::<path>::m` is exactly the same as
 
 **N.B.**: a mode reference
 
-- is a Lustre expression of type `bool` just like any other Boolean expression.
+- is a Lucent expression of type `bool` just like any other Boolean expression.
   It can appear under a `pre`, be used in a node call or a contract import, *etc.*
 - is only legal **outside** the mode item itself. That is, no self-references are allowed.
   Forward references are allowed.
@@ -611,7 +618,7 @@ checks each of these implementations against a reference.
 Every output (and local variable) of a node or function must be defined in its
 body, either by an equation or by a frame block; leaving an output without a
 definition is rejected. (The only exception is `imported` nodes and functions,
-which have no body at all; see [The imported keyword]({{< relref "/inputs-and-outputs/lustre#the-imported-keyword" >}}).)
+which have no body at all; see [The imported keyword]({{< relref "/inputs-and-outputs/lucent#the-imported-keyword" >}}).)
 
 An output need not be given a precise value, however. It can be left
 *underspecified* by assigning it an arbitrary value of the appropriate type with
@@ -684,7 +691,7 @@ but has slightly different semantics. Like the name suggests, the output(s) of
 a `function` must be a *non-temporal* combination of its inputs. That is, a
 function cannot depend on the `->`, `pre`, `fby` or `restart` operators.
 A function is also not allowed to call a node, only other functions.
-In Lustre terms, functions are stateless.
+In Lucent terms, functions are stateless.
 
 In Kind 2, the contract attached to a function, if any, may not call a node
 either, but it may use the `->`, `pre` and `fby` operators. A function is
@@ -742,7 +749,7 @@ Kind 2 establish that the recursion terminates (without it, a call could be
 given a definition that has no solution). Kind 2 rejects a `rec` function that
 lacks a `decreases` clause, and rejects a plain (non-`rec`) function that is
 found to actually be part of a (recursive) call cycle. A
-[lemma]({{< relref "/inputs-and-outputs/lustre#lemmas" >}}) needs a
+[lemma]({{< relref "/inputs-and-outputs/lucent#lemmas" >}}) needs a
 `decreases` clause only when it invokes itself, directly or through a cycle
 of other lemmas; a lemma without such a call may omit it.
 
@@ -790,7 +797,7 @@ contract. That analysis runs for the main system in any analysis, and for
 every function in a modular analysis (`--modular true`).
 
 Note the use of `when ... then ... else` rather than plain `if ... then ... else`:
-in Lustre, both branches of an `if` are part of the expression's definition
+in Lucent, both branches of an `if` are part of the expression's definition
 regardless of which one is selected, so the `else` branch's `sum_to (n - 1)`
 would still need to be well-defined (and its argument still in range) even when
 `n = 0`. `when ... then ... else` guards the untaken branch instead, so the
@@ -1224,7 +1231,7 @@ tel
 ```
 
 An invocation inside an `if`, `when` or `match` block (see
-[If statements and frame conditions]({{< relref "/inputs-and-outputs/lustre#if-statements-and-frame-conditions" >}}))
+[If statements and frame conditions]({{< relref "/inputs-and-outputs/lucent#if-statements-and-frame-conditions" >}}))
 only takes effect in the branch it is written in. This is how a proof
 distinguishes cases. A branch that needs no invocation, because the
 guarantee follows directly there, contains the statement `auto;`, which does
@@ -1266,7 +1273,7 @@ A lemma may invoke itself, directly or through a cycle of other lemmas, as
 induction hypothesis, which is only justified if the recursion terminates:
 such a lemma needs a `decreases` clause, and its recursive invocations are
 checked to decrease exactly as the calls of a recursive function are (see
-[Recursive functions]({{< relref "/inputs-and-outputs/lustre#recursive-functions" >}})).
+[Recursive functions]({{< relref "/inputs-and-outputs/lucent#recursive-functions" >}})).
 Unlike a function, a lemma needs no `rec` modifier. A lemma that does not
 invoke itself may omit the `decreases` clause.
 
@@ -2117,7 +2124,7 @@ Note that polymorphic nodes can have `check(.)` statements just as non-polymorph
 When checking properties of polymorphic nodes at the top level, the type parameters are interpreted
 as abstract types.
 
-A [recursive function]({{< relref "/inputs-and-outputs/lustre#recursive-functions" >}})
+A [recursive function]({{< relref "/inputs-and-outputs/lucent#recursive-functions" >}})
 can be polymorphic too. Kind 2 analyzes a copy of a polymorphic node for each list of type arguments
 it is called with, so a call within a recursive group (that is, a call to the function itself, or to a
 function it is mutually recursive with) cannot instantiate a type parameter with a type built from a
@@ -2220,7 +2227,7 @@ We also support `choose { x: T | P(x) }`, where the only difference
 between `any` and `choose` is that `any` is nondeterministic,
 while `choose` is functional (deterministic and non-temporal).
 In the expression above `x` is a locally bound variable of
-Lustre type `T`, and `P(x)` is a Lustre boolean expression that
+Lucent type `T`, and `P(x)` is a Lucent boolean expression that
 typically, but not necessarily, contains `x`. The expression `P(x)`
 may also contain any input, output, or local variable that
 are in the scope of the `any` (or `choose`) expression.
@@ -2242,8 +2249,8 @@ let
 tel
 ```
 
-In reality, the [polymorphic]({{< relref "/inputs-and-outputs/lustre#polymorphic-nodes" >}}) operator
-`any` (or `choose`) can be instantiated with any Lustre type `T` using
+In reality, the [polymorphic]({{< relref "/inputs-and-outputs/lucent#polymorphic-nodes" >}}) operator
+`any` (or `choose`) can be instantiated with any Lucent type `T` using
 the instantiation operator `@` as follows: `any@<T>`.
 For instance, the expression `any@<int>` is also accepted
 and denotes an arbitrary stream of values of type `int`.

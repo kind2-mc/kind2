@@ -21,7 +21,7 @@ Driven by [`.github/workflows/kind2-pr-benchmarks.yml`](../../.github/workflows/
 ## Scripts
 
 - `run-benchmarks.sh <kind2_bin> <timeout_s> <out_stat> <bench_root> [subdir...]`
-  Runs `<kind2_bin>` over every `*.lus` under each `<bench_root>/<subdir>`
+  Runs `<kind2_bin>` over every `*.luce` or `*.lus` file under each `<bench_root>/<subdir>`
   (or all of `<bench_root>` if no subdir is given) sequentially and writes one
   line per benchmark to `<out_stat>`:
   `<relative/path.lus> <Valid|Invalid|Timeout|Error|Mixed> <wall_seconds>`,

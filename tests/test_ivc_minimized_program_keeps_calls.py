@@ -53,7 +53,7 @@ def test_minimized_program_keeps_call_arguments(tmp_path):
         },
         path,
     )
-    minimized = sorted(min_dir.glob("*.lus"))
+    minimized = sorted(min_dir.glob("*.luce"))
     assert minimized, run.stdout
     for program in minimized:
         rerun = run_kind2(
