@@ -22,3 +22,8 @@ val load_cached_invariants : TransSys.t -> Analysis.param -> TransSys.t
 (** Callee scopes abstracted by their contracts in this analysis (the top
    itself excluded), as sorted file-safe atoms. *)
 val abstraction_key : Analysis.param -> string list
+
+(** The [(analysis ...)] sections of the cache file at the given path, as
+    [((kind, abstraction key), number of invariants, text of the section)],
+    in file order. Empty if the file does not exist or cannot be read. *)
+val cached_sections : string -> ((string * string list) * int * string) list

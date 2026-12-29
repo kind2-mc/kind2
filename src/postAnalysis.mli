@@ -80,6 +80,13 @@ val run: 'a InputSystem.t -> Scope.t ->
     ) ->
     Analysis.results -> unit
 
+(** Caches, without minimization, the invariants of the analyses of the node
+    being analyzed when the run stops at the wallclock timeout: the running
+    one, given as its parameter and system, and the finished ones in the
+    results. *)
+val cache_invariants_at_timeout :
+  (Analysis.param * TransSys.t) option -> Analysis.results -> unit
+
 (* 
    Local Variables:
    compile-command: "make -C .. -k"

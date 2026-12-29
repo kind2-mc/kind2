@@ -37,26 +37,55 @@ let add_as_candidate os_invs sys =
       prop_expr = None;
     }
   in
+  let known = TSys.get_invariants sys |> Invs.get_os in
+  let os_invs = List.filter (fun t -> not (Term.TermSet.mem t known)) os_invs in
   let props = List.map create_candidate os_invs in
   let props = props @ (TSys.get_properties sys) in
   TSys.set_subsystem_properties sys (TSys.scope_of_trans_sys sys) props
 
 let str = HString.string_of_hstring
 
+let rec sexp_str = function
+  | HS.Atom a -> str a
+  | HS.List l -> "(" ^ String.concat " " (List.map sexp_str l) ^ ")"
+
 (* Identity of a state variable: the same printer the cache writer uses. *)
 let sv_key sv = Format.asprintf "%a" StateVar.pp_print_state_var sv
+
+(* Text of a type in the signatures of cached invariants. The debug printer
+   tells signed and unsigned machine integers apart, which the SMT-LIB
+   printer does not. Whitespace is normalized so that the text can be
+   compared with a type read back from a cache file. *)
+let normalize_space s =
+  let b = Buffer.create (String.length s) in
+  let pending = ref false in
+  String.iter
+    (fun c ->
+       match c with
+       | ' ' | '\n' | '\t' | '\r' -> pending := true
+       | ')' -> pending := false ; Buffer.add_char b c
+       | _ ->
+         let len = Buffer.length b in
+         if !pending && len > 0 && Buffer.nth b (len - 1) <> '(' then
+           Buffer.add_char b ' ' ;
+         pending := false ;
+         Buffer.add_char b c)
+    s ;
+  Buffer.contents b
+
+let type_text t = normalize_space (Type.string_of_type_debug t)
 
 let current_signature sys =
   TSys.state_vars sys
   |> List.fold_left
-       (fun m sv -> SM.add (sv_key sv) (StateVar.type_of_state_var sv) m)
+       (fun m sv ->
+          SM.add (sv_key sv) (type_text (StateVar.type_of_state_var sv)) m)
        SM.empty
 
-let type_of_sexpr =
-  GenericSMTLIBDriver.smtlib_string_sexpr_conv
-    .GenericSMTLIBDriver.type_of_sexpr
-
-(* Do all variables of one cached invariant exist, with the same type? *)
+(* Do all variables of one cached invariant exist, with the same type? The
+   types are compared as text, so a type is never parsed back: a cache file
+   from an older build, or a type the parser does not know, only makes the
+   invariant be dropped. *)
 type verdict = Keep | Missing of string | Retyped of string
 
 let check_signature cur sigs =
@@ -67,7 +96,8 @@ let check_signature cur sigs =
       match SM.find_opt n cur with
       | None -> Missing n
       | Some t ->
-        if Type.equal_types t (type_of_sexpr ty) then go rest else Retyped n)
+        if String.equal t (normalize_space (sexp_str ty)) then go rest
+        else Retyped n)
     | _ -> Missing "<malformed signature>"
   in
   go sigs
@@ -171,22 +201,32 @@ let parse_one s =
 (* ---------- Myers O(ND) diff ---------- *)
 type 'a edit = Same of 'a | Del of 'a | Ins of 'a
 
-let myers_diff ~(eq : 'a -> 'a -> bool) (a : 'a array) (b : 'a array)
-  : 'a edit list =
+(* Edit scripts longer than this are not computed: renames are then not
+   guessed. The trace kept for backtracking grows with the square of the
+   length of the script. *)
+let max_edit_distance = 2000
+
+(* A shortest edit script from [a] to [b], or [None] if it has more than
+   [max_d] edits. *)
+let myers_diff ?(max_d = max_edit_distance) ~(eq : 'a -> 'a -> bool)
+    (a : 'a array) (b : 'a array) : 'a edit list option =
   let n = Array.length a and m = Array.length b in
   let max = n + m in
   let off = max in
   let v = Array.make ((2 * max) + 2) 0 in
+  (* trace.(d) holds the entries k = -d .. d of [v] at the start of step d:
+     the only ones that step d reads, and that backtracking needs. *)
   let trace = ref [] in
   let found = ref false in
   let d = ref 0 in
-  while not !found && !d <= max do
-    trace := Array.copy v :: !trace ;
-    let k = ref (- !d) in
-    while not !found && !k <= !d do
+  while not !found && !d <= max && !d <= max_d do
+    let dd = !d in
+    trace := Array.sub v (off - dd) ((2 * dd) + 1) :: !trace ;
+    let k = ref (- dd) in
+    while not !found && !k <= dd do
       let kk = !k in
       let x0 =
-        if kk = - !d || (kk <> !d && v.(off + kk - 1) < v.(off + kk + 1))
+        if kk = - dd || (kk <> dd && v.(off + kk - 1) < v.(off + kk + 1))
         then v.(off + kk + 1)
         else v.(off + kk - 1) + 1
       in
@@ -199,16 +239,19 @@ let myers_diff ~(eq : 'a -> 'a -> bool) (a : 'a array) (b : 'a array)
     done ;
     if not !found then incr d
   done ;
+  if not !found then None
+  else
   let trace = Array.of_list (List.rev !trace) in
   let x = ref n and y = ref m and acc = ref [] in
   for dd = !d downto 1 do
     let vd = trace.(dd) in
+    let get k = vd.(k + dd) in
     let k = !x - !y in
     let prev_k =
-      if k = -dd || (k <> dd && vd.(off + k - 1) < vd.(off + k + 1))
+      if k = -dd || (k <> dd && get (k - 1) < get (k + 1))
       then k + 1 else k - 1
     in
-    let prev_x = vd.(off + prev_k) in
+    let prev_x = get prev_k in
     let prev_y = prev_x - prev_k in
     while !x > prev_x && !y > prev_y do
       acc := Same a.(!x - 1) :: !acc ; decr x ; decr y
@@ -220,7 +263,7 @@ let myers_diff ~(eq : 'a -> 'a -> bool) (a : 'a array) (b : 'a array)
   while !x > 0 && !y > 0 do
     acc := Same a.(!x - 1) :: !acc ; decr x ; decr y
   done ;
-  !acc
+  Some !acc
 
 (* ---------- Declarations and rename extraction ---------- *)
 type decl = { name : string; ty : string; flags : string }
@@ -280,7 +323,15 @@ let diff_vars old_decls new_decls =
 
   let eq a b = a.name = b.name && a.ty = b.ty && a.flags = b.flags in
   let edits =
-    myers_diff ~eq (Array.of_list old_decls) (Array.of_list new_decls) in
+    match
+      myers_diff ~eq (Array.of_list old_decls) (Array.of_list new_decls)
+    with
+    | Some edits -> edits
+    | None ->
+      (* Too many changes to guess renames: every old declaration is
+         removed and every new one added. *)
+      List.map (fun d -> Del d) old_decls @ List.map (fun d -> Ins d) new_decls
+  in
   let ren = ref [] and rem = ref [] and add = ref [] in
 
   let flush dels inss =
@@ -313,9 +364,6 @@ let diff_vars old_decls new_decls =
     added = List.map (fun d -> d.name) !add }
 
 (* ---------- Reading declarations from the cached system ---------- *)
-let rec sexp_str = function
-  | HS.Atom a -> str a
-  | HS.List l -> "(" ^ String.concat " " (List.map sexp_str l) ^ ")"
 
 let decls_of = function
   | HS.List (_ :: parts) -> (
@@ -529,6 +577,14 @@ let install_cached sys sexps plan =
   | Approx (fd, reason) ->
     KEvent.log L_debug
       "Cache: system differs by more than variable names (%s)." reason ;
+    ( match fd.node with
+      | Node_renamed (o, n) ->
+        KEvent.log L_debug "Cache: node renamed %s -> %s." o n
+      | Node_same | Node_unknown -> () ) ;
+    List.iter (fun n -> KEvent.log L_debug "Cache: %s was removed" n)
+      fd.vars.removed ;
+    List.iter (fun n -> KEvent.log L_debug "Cache: %s was added" n)
+      fd.vars.added ;
     List.iter (fun (n, o, t) ->
         KEvent.log L_debug "Cache: %s changed type %s -> %s" n o t)
       fd.vars.retyped ;
@@ -553,20 +609,29 @@ in
   in
   List.iter
     (fun entry ->
-       let entry = match sigma with Some s -> rename_all s nmap entry | None -> entry in
-       match entry with
-       | HS.List [HS.Atom tag; HS.List sigs; term] when str tag = "inv" -> (
-         match check_signature cur sigs with
-         | Keep -> (
-            match List.filter (fun c -> not (SM.mem c call_table)) (call_atoms [] term) with
-            | missing :: _ ->
-              drop "calls %s, which has no unique symbol in this system" missing
-            | [] -> (
-              try kept := NativeInput.term_of_sexpr (restore_calls call_table term) :: !kept
-              with e -> drop "cannot parse (%s)" (Printexc.to_string e)))
-         | Missing v -> drop "%s no longer exists" v
-         | Retyped v -> drop "%s changed type" v)
-       | _ -> drop "old-format or malformed entry")
+       (* A bad entry is dropped; it never stops the analysis. *)
+       try
+         let entry =
+           match sigma with Some s -> rename_all s nmap entry | None -> entry
+         in
+         match entry with
+         | HS.List [HS.Atom tag; HS.List sigs; term] when str tag = "inv" -> (
+           match check_signature cur sigs with
+           | Keep -> (
+             match
+               List.filter (fun c -> not (SM.mem c call_table)) (call_atoms [] term)
+             with
+             | missing :: _ ->
+               drop "calls %s, which has no unique symbol in this system" missing
+             | [] ->
+               kept := NativeInput.term_of_sexpr (restore_calls call_table term)
+                       :: !kept)
+           | Missing v -> drop "%s no longer exists" v
+           | Retyped v -> drop "%s changed type" v)
+         | _ -> drop "old-format or malformed entry"
+       with
+       | (Lib.TimeoutWall | Lib.Signal _) as e -> raise e
+       | e -> drop "cannot read (%s)" (Printexc.to_string e))
     inv_entries ;
   KEvent.log L_debug "Cached invariants: %d loaded as candidates, %d dropped."
     (List.length !kept) !dropped ;
@@ -654,6 +719,41 @@ let sibling_cache_files ~except =
         && f <> Filename.basename except)
     |> List.sort compare
     |> List.map (Filename.concat dir)
+
+(* The top-level s-expressions of [text], as text. Parentheses inside quoted
+   symbols |...| and strings "..." are skipped. *)
+let split_top_level text =
+  let n = String.length text in
+  let res = ref [] and depth = ref 0 and start = ref 0 and i = ref 0 in
+  let skip_to c = incr i ; while !i < n && text.[!i] <> c do incr i done in
+  while !i < n do
+    ( match text.[!i] with
+      | '|' -> skip_to '|'
+      | '"' -> skip_to '"'
+      | '(' -> if !depth = 0 then start := !i ; incr depth
+      | ')' when !depth > 0 ->
+        decr depth ;
+        if !depth = 0 then
+          res := String.sub text !start (!i - !start + 1) :: !res
+      | _ -> () ) ;
+    incr i
+  done ;
+  List.rev !res
+
+let cached_sections path =
+  match In_channel.with_open_bin path In_channel.input_all with
+  | exception Sys_error _ -> []
+  | text ->
+    split_top_level text
+    |> List.filter_map (fun chunk ->
+        match parse_one chunk with
+        | Some (HS.List (HS.Atom h :: _) as sexp) when str h = "analysis" -> (
+          match analyses_of [sexp] with
+          | [ (kind, abstract, entries) ] ->
+            let n_invs = List.length (List.filter (head_is "inv") entries) in
+            Some ((kind, abstract), n_invs, chunk)
+          | _ -> None)
+        | _ -> None)
 
 let load_cached_invariants sys param =
   let own = NativeInput.cache_file_of_scope (TSys.scope_of_trans_sys sys) in
