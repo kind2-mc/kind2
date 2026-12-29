@@ -922,6 +922,104 @@ module RunMCS: PostAnalysis = struct
     )
 end
 
+(* Input newest first. Keeps the newest entry per key, returns oldest first. *)
+let dedupe_by_key items =
+  let seen = Hashtbl.create 8 in
+  List.filter
+    (fun (k, _) ->
+       if Hashtbl.mem seen k then false else (Hashtbl.add seen k () ; true))
+    items
+  |> List.rev
+
+let analysis_kind = function
+  | Analysis.ContractCheck _ -> "contract-check"
+  | Analysis.First _ -> "first"
+  | Analysis.Refinement _ -> "refinement"
+  | _ -> "other"
+
+let analysis_text ~kind ~abstract ~system ~invs =
+  String.concat "\n"
+    ( [ "(analysis";
+        "(kind " ^ kind ^ ")";
+        "(abstract" ^ String.concat "" (List.map (fun a -> " " ^ a) abstract) ^ ")";
+        system ]
+      @ invs
+      @ [ ")" ] )
+
+  
+
+module RunCacheInvs : PostAnalysis = struct
+  let name = "cacheinvs"
+  let title = "cache invariants"
+  let is_active () = Flags.cache_invs ()
+
+  let sv_key sv = Format.asprintf "%a" StateVar.pp_print_state_var sv
+
+  let pp_inv fmt inv =
+    let svs = Term.state_vars_of_term inv |> StateVar.StateVarSet.elements in
+    Format.fprintf fmt "(inv (%a) %a)"
+      (pp_print_list
+         (fun fmt sv ->
+            Format.fprintf fmt "(%s %a)" (sv_key sv)
+              Type.pp_print_type (StateVar.type_of_state_var sv))
+         "@ ")
+      svs
+      NativeInput.pp_print_term inv
+
+    let inv_line inv =
+    NativeInput.strip_call_ids (Format.asprintf "%a" pp_inv inv)
+
+  let run _in_sys param _ results =
+    let top = (Analysis.info_of_param param).Analysis.top in
+    let past = try Analysis.results_find top results with Not_found -> [] in
+    match past with
+    | [] -> Ok ()
+    | newest :: _ ->
+      if not (Flags.cache_invs ()) then Ok ()
+      else begin
+        mk_dir (Flags.output_dir ()) ;
+        let variants =
+          past
+          |> List.map (fun r ->
+              ((analysis_kind r.Analysis.param, LoadInvs.abstraction_key r.Analysis.param), r))
+          |> dedupe_by_key
+        in
+        let written, failed =
+          List.fold_left
+            (fun (ok, bad) ((kind, abstract), r) ->
+               try
+                 let sys = r.Analysis.sys in
+                 let _, invs =
+                   CertifChecker.minimize_invariants sys None None in
+                 let text =
+                   analysis_text ~kind ~abstract
+                     ~system:(NativeInput.structural_form sys)
+                     ~invs:(List.map inv_line invs)
+                 in
+                 (text :: ok, bad)
+               with
+               | CertifChecker.CouldNotProve err ->
+                 (ok, Format.asprintf "%t" err :: bad)
+               | e -> (ok, Printexc.to_string e :: bad))
+            ([], []) variants
+        in
+        match written, failed with
+        | [], msg :: _ ->
+          error (fun fmt ->
+              Format.fprintf fmt "Could not minimize invariants:@ %s" msg)
+        | _ ->
+          List.iter
+            (fun msg ->
+               KEvent.log L_warn
+                 "Could not cache one analysis of this node:@ %s" msg)
+            failed ;
+          NativeInput.write_cache_file
+            (NativeInput.cache_file_of_scope
+               (TSys.scope_of_trans_sys newest.Analysis.sys))
+            (List.rev written) ;
+          Ok ()
+      end
+end
 (** List of post-analysis modules. *)
 let post_analysis = [
   (module RunInvPrint: PostAnalysis) ;
@@ -932,6 +1030,7 @@ let post_analysis = [
   (module RunTestGen: PostAnalysis) ;
   (module RunAssumptionGen: PostAnalysis) ;
   (module RunMCS: PostAnalysis) ;
+  (module RunCacheInvs: PostAnalysis) ;
 ]
 
 (** Runs the post-analysis things on a system and its results.

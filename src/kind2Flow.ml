@@ -932,6 +932,8 @@ let process_ic3_modules (modules: Lib.kind_module list) : Lib.kind_module list =
   else
     modules
 
+(* in kind2Flow.ml, near the top-level helpers, before `analyze` / the loop *)
+
 (** Performs an analysis. *)
 (* The parameter and system the engines of the analysis under way ran on
    last, when a recursive function was unrolled further (see [analyze]),
@@ -1467,6 +1469,14 @@ let run in_sys =
         (* Build trans sys and slicing info. *)
         let sys, _ (* in_sys_sliced *) =
           ISys.trans_sys_of_analysis in_sys param
+        in
+
+        let sys =
+          match Flags.read_invs () with
+            | false -> sys
+            | true -> 
+
+              LoadInvs.load_cached_invariants sys param
         in
 
         (* Format.printf "%a" (TSys.pp_print_subsystems true) sys; *)
