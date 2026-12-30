@@ -32,7 +32,7 @@ let test_json_structural _ =
   assert_escapes_json "a\\b" "a\\\\b";
   (* A Windows path: every separator is a backslash, and leaving them alone
      turns "\n" and "\t" in it into a newline and a tab on the way back *)
-  assert_escapes_json "C:\\models\\top.lus" "C:\\\\models\\\\top.lus"
+  assert_escapes_json "C:\\models\\top.luce" "C:\\\\models\\\\top.luce"
 
 (* Control characters, which a JSON string may not carry raw *)
 let test_json_control _ =

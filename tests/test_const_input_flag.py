@@ -39,7 +39,7 @@ def cex_streams(model):
 
 
 def test_constant_inputs_are_flagged():
-    streams = cex_streams("const_input_flag.lus")
+    streams = cex_streams("const_input_flag.luce")
     for name, typ in [("c", "adt"), ("k", "int")]:
         assert streams[name]["type"] == typ, streams[name]
         assert streams[name]["class"] == "input", streams[name]
@@ -47,7 +47,7 @@ def test_constant_inputs_are_flagged():
 
 
 def test_other_inputs_are_not_flagged():
-    streams = cex_streams("const_input_flag.lus")
+    streams = cex_streams("const_input_flag.luce")
     for name, typ in [("d", "adt"), ("i", "int")]:
         assert streams[name]["type"] == typ, streams[name]
         assert streams[name]["class"] == "input", streams[name]

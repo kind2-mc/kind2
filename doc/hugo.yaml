@@ -46,7 +46,7 @@ menu:
         icon: github
 
 params:
-  description: Kind 2 is a multi-engine, parallel, SMT-based automatic model checker for safety properties of Lustre programs.
+  description: Kind 2 is a multi-engine, parallel, SMT-based automatic model checker for safety properties of Lucent programs.
 
   # FlexSearch and KaTeX are served from local assets populated by
   # fetch-vendor-assets.sh, so normal builds do not depend on a CDN.

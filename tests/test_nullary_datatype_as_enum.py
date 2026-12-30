@@ -45,21 +45,21 @@ def streams_json(model):
 def test_xml_stream_is_an_enum():
     """A nullary datatype's stream carries the enum metadata, naming the type
     and listing its constructors as the enum's values."""
-    c = streams_xml("falsifiable/nullary_datatype_enum_stream.lus")["c"]
+    c = streams_xml("falsifiable/nullary_datatype_enum_stream.luce")["c"]
     assert c.get("type") == "enum"
     assert c.get("enumName") == "color"
     assert c.get("values") == "Red, Green, Blue"
 
 
 def test_json_stream_is_an_enum():
-    c = streams_json("falsifiable/nullary_datatype_enum_stream.lus")["c"]
+    c = streams_json("falsifiable/nullary_datatype_enum_stream.luce")["c"]
     assert c["type"] == "enum"
     assert c["typeInfo"]["name"] == "color"
     assert c["typeInfo"]["values"] == ["Red", "Green", "Blue"]
 
 
 def test_cex_value_is_a_constructor_name():
-    c = streams_json("falsifiable/nullary_datatype_enum_stream.lus")["c"]
+    c = streams_json("falsifiable/nullary_datatype_enum_stream.luce")["c"]
     assert c["instantValues"][0][1] in ("Red", "Green", "Blue")
 
 
@@ -69,7 +69,7 @@ def test_interpreter_accepts_constructor_names(tmp_path):
     csv = tmp_path / "input.csv"
     csv.write_text("c,Red,Green,Blue\n")
     out = run(
-        "falsifiable/nullary_datatype_enum_stream.lus",
+        "falsifiable/nullary_datatype_enum_stream.luce",
         "--enable",
         "interpreter",
         "--interpreter_input_file",
@@ -81,5 +81,5 @@ def test_interpreter_accepts_constructor_names(tmp_path):
 def test_enum_payload_value_in_cex():
     """An enum-typed payload field of a record-encoded datatype is a plain
     field, so the counterexample shows its value rather than a placeholder."""
-    p = streams_json("falsifiable/adt_enum_payload_cex.lus")["p"]
+    p = streams_json("falsifiable/adt_enum_payload_cex.luce")["p"]
     assert p["instantValues"][0][1] == "MkP(Green)"

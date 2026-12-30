@@ -40,7 +40,7 @@ def test_recursive_call_clocked():
         / "success"
         / "compositional"
         / "modular"
-        / "function_rec_temporal_contract.lus"
+        / "function_rec_temporal_contract.luce"
     )
     run, objs = run_json(model)
     guarantees = [
@@ -57,7 +57,7 @@ def test_note_on_temporal_imported_function_contract():
         regression
         / "falsifiable"
         / "contractck"
-        / "function_congruence_previous_input.lus"
+        / "function_congruence_previous_input.luce"
     )
     run, objs = run_json(model, {"--slice_nodes": "off"})
     notes = [

@@ -204,7 +204,7 @@ expected = {
 
 @pytest.mark.parametrize("name", list(models))
 def test_finite_sets(tmp_path, name):
-    path = tmp_path / f"{name}.lus"
+    path = tmp_path / f"{name}.luce"
     path.write_text(models[name])
     # A property that holds only of finite sets is not proved: the
     # analysis stops at the timeout
@@ -277,7 +277,7 @@ tel
 
 @pytest.mark.parametrize("name", list(type_errors))
 def test_infinite_containers_are_not_finite(tmp_path, name):
-    path = tmp_path / f"{name}.lus"
+    path = tmp_path / f"{name}.luce"
     path.write_text(type_errors[name])
     proc = subprocess.run(
         [kind2_bin, "-json", str(path)],

@@ -21,7 +21,7 @@ model = (
     / "regression"
     / "success"
     / "modular"
-    / "rec_termination_no_contract.lus"
+    / "rec_termination_no_contract.luce"
 )
 
 

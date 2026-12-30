@@ -45,7 +45,7 @@ def analyses_of_main(model):
 
 
 def test_function_not_refined_for_its_own_counterexample():
-    of_main = analyses_of_main("rec_genuine_no_refinement.lus")
+    of_main = analyses_of_main("rec_genuine_no_refinement.luce")
     assert len(of_main) == 1, of_main
     answers = of_main[0]["answers"]
     assert answers["fact"] == "falsifiable", answers
@@ -53,14 +53,14 @@ def test_function_not_refined_for_its_own_counterexample():
 
 
 def test_function_refined_for_another_property():
-    of_main = analyses_of_main("rec_genuine_mixed.lus")
+    of_main = analyses_of_main("rec_genuine_mixed.luce")
     assert len(of_main) > 1, of_main
     assert of_main[-1]["answers"]["needs"] == "valid", of_main[-1]
     assert of_main[-1]["answers"]["wrong"] == "falsifiable", of_main[-1]
 
 
 def test_other_callee_refined():
-    of_main = analyses_of_main("rec_genuine_other_callee.lus")
+    of_main = analyses_of_main("rec_genuine_other_callee.luce")
     assert len(of_main) == 2, of_main
     assert of_main[-1]["answers"]["c"] == "valid", of_main[-1]
     assert "Fact" in of_main[-1]["abstract"], of_main[-1]

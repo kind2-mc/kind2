@@ -53,7 +53,7 @@ type NatArray = Nat^n;
 
 Above, we declare a type `NatArray`, an array of natural numbers.
 
-Since Lustre is a declarative language, there is no conceptual ordering between variable declarations
+Since Lucent is a declarative language, there is no conceptual ordering between variable declarations
 (input, output, and local variables). A consequence of this is that refinement type predicates can
 contain variables that are defined before *or after* the current variable in the input file.
 For example, the following is legal.

@@ -52,7 +52,7 @@ let flat_sum n =
 
 (* The top node of the model, as the front end generates it *)
 let node_of_model model =
-  let file = Filename.temp_file "many_locals" ".lus" in
+  let file = Filename.temp_file "many_locals" ".luce" in
   Out_channel.with_open_text file (fun oc -> output_string oc model) ;
   Flags.Smt.set_solver `Z3_SMTLIB ;
   let result = LustreInput.of_file false file in

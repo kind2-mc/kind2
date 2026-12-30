@@ -51,10 +51,10 @@ def constructor(value):
 
 # Every model whose property is falsified only by a `Cons` list in `l`
 cons_models = [
-    "adt_rec_cex_value.lus",
-    "adt_rec_cex_match.lus",
-    "adt_rec_cex_nested.lus",
-    "adt_rec_cex_two_datatypes.lus",
+    "adt_rec_cex_value.luce",
+    "adt_rec_cex_match.luce",
+    "adt_rec_cex_nested.luce",
+    "adt_rec_cex_two_datatypes.luce",
 ]
 
 
@@ -66,26 +66,26 @@ def test_list_witness_is_a_cons(model):
 
 def test_match_arm_agrees_with_witness():
     # `ok = (h = 0)` is false, so the `Cons` arm ran and `h` is its head
-    found = witnesses("adt_rec_cex_match.lus")
+    found = witnesses("adt_rec_cex_match.luce")
     assert found["h"] != 0, found
     assert found["l"]["args"][0] == found["h"], found
 
 
 def test_nested_witness_has_two_cells():
     # Only the inner `Cons` arm of the nested match gives `false`
-    found = witnesses("adt_rec_cex_nested.lus")
+    found = witnesses("adt_rec_cex_nested.luce")
     assert constructor(found["l"]) == "Cons", found
     assert constructor(found["l"]["args"][1]) == "Cons", found
 
 
 def test_tree_witness_is_a_node():
-    found = witnesses("adt_rec_cex_two_datatypes.lus")
+    found = witnesses("adt_rec_cex_two_datatypes.luce")
     assert constructor(found["t"]) == "Node", found
 
 
 def test_array_witness_holds_three_lists():
     # No element is `Nil`, so the array may not come back short or empty
-    found = witnesses("adt_rec_cex_array.lus")
+    found = witnesses("adt_rec_cex_array.luce")
     assert len(found["a"]) == 3, found
     assert [constructor(cell) for cell in found["a"]] == ["Cons"] * 3, found
 
@@ -93,6 +93,6 @@ def test_array_witness_holds_three_lists():
 def test_enum_field_witness_is_its_value():
     # `LC?(x) => (x.h = A)` is false only for a `LC` whose head is the
     # other value of `E`, which prints as an enum value does
-    found = witnesses("adt_recursive_enum_field_false.lus")
+    found = witnesses("adt_recursive_enum_field_false.luce")
     assert constructor(found["x"]) == "LC", found
     assert found["x"]["args"][0] == "B", found

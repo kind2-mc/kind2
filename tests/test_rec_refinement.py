@@ -26,11 +26,11 @@ models = (
 @pytest.mark.parametrize(
     "model, top",
     [
-        ("rec_def_contract_refined.lus", "main"),
-        ("rec_def_mutual_refined.lus", "main"),
+        ("rec_def_contract_refined.luce", "main"),
+        ("rec_def_mutual_refined.luce", "main"),
         # The refinement assumes the guarantee of a callee as proved in the
         # callee's own analysis, which its definition would need induction for
-        ("rec_refinement_callee_guarantee.lus", "reverse"),
+        ("rec_refinement_callee_guarantee.luce", "reverse"),
     ],
 )
 def test_refinement_proves_checks(model, top):

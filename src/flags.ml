@@ -1090,7 +1090,7 @@ module Contracts = struct
   (* Explanation of the module. *)
   let fmt_explain fmt =
     Format.fprintf fmt "@[<v>\
-      Kind 2 extends Lustre with a syntax for assume-guarantee-like@ \
+      Lucent extends Lustre with a syntax for assume-guarantee-like@ \
       contracts. The syntax and semantics of contracts are described in@ \
       Kind 2 documentation.@ \
       Contracts allow to perform compositional verification, where sub-nodes@ \
@@ -1184,7 +1184,7 @@ module Contracts = struct
     (fun fmt ->
       Format.fprintf fmt
       "@[<v>\
-        Uses invariant generation to infer contracts for a lustre system.@ \
+        Uses invariant generation to infer contracts for a Lucent system.@ \
         Providing contracts, properties and assertion helps but is not@ \
         mandatory. Contracts will be written to the folder specified by@ \
         --output_dir.@ \
@@ -1468,7 +1468,7 @@ module Contracts = struct
     (fun fmt ->
       Format.fprintf fmt
       "@[<v>\
-        Print a lustre-like constraint representing the set of@ \
+        Print a Lucent-like constraint representing the set of@ \
         viable states of a realizable contract.@ \
         Default: %a\
       @]"
@@ -1852,11 +1852,12 @@ module IVC = struct
   let print_ivc_compl () = !print_ivc_compl
 
 
-  type minimize_mode = [ `DO_NOT_MINIMIZE | `VALID_LUSTRE | `CONCISE ]
+  type minimize_mode = [ `DO_NOT_MINIMIZE | `VALID_LUCENT | `CONCISE ]
 
   let mm_of_string = function
     | "no" -> `DO_NOT_MINIMIZE
-    | "valid_lustre" -> `VALID_LUSTRE
+    (* "valid_lustre" is the former name of the value *)
+    | "valid_lucent" | "valid_lustre" -> `VALID_LUCENT
     | "concise" -> `CONCISE
     | _ -> raise (Arg.Bad "Bad value for --minimize_program")
 
@@ -1868,9 +1869,10 @@ module IVC = struct
     (fun fmt ->
       Format.fprintf fmt
         "\
-          Minimize the source Lustre program according to the inductive validity core(s) computed@ \
+          Minimize the source Lucent program according to the inductive validity core(s) computed@ \
           \"no\" to disable this feature (default)@ \
-          \"valid_lustre\" to replace useless expressions by a valid node call@ \
+          \"valid_lucent\" to replace useless expressions by a valid node call@ \
+          (\"valid_lustre\" is accepted as a synonym)@ \
           \"concise\" to replace useless expressions by a '_'\
         "
     )
@@ -2182,7 +2184,7 @@ module Arrays = struct
   (* Explanation of the module. *)
   let fmt_explain fmt =
     Format.fprintf fmt "@[<v>\
-      Kind 2 extends Lustre with a syntax for recursive whole arrays@ \
+      Lucent extends Lustre with a syntax for recursive whole arrays@ \
       definitions. The syntax and semantics are described in@ \
       Kind 2 documentation.\
     @]"
@@ -2279,7 +2281,7 @@ module Quant = struct
   (* Explanation of the module. *)
   let fmt_explain fmt =
     Format.fprintf fmt "@[<v>\
-      Quantifiers coming from a Lustre model may range over types with a@ \
+      Quantifiers coming from a Lucent model may range over types with a@ \
       finite domain: the Booleans, enumerated types, and the tags and@ \
       payloads of the algebraic datatypes built from them. Such quantifiers@ \
       can be eliminated up front by expanding them into a finite conjunction@ \
@@ -2898,7 +2900,7 @@ type profile = {
 let kind2_profile = {
   kind2_only_flags = true ;
   input_desc =
-    "the Lustre program in <input_file> or from standard input (in Lustre) \
+    "the Lucent program in <input_file> or from standard input (in Lucent) \
      if no file is given" ;
   modules = List.map fst module_map ;
   solvers_after_input = false ;
@@ -3118,7 +3120,7 @@ module Global = struct
     (fun fmt ->
       Format.fprintf fmt
         "\
-          where <string> is a node identifier from the Lustre input file@ \
+          where <string> is a node identifier from the Lucent input file@ \
           Designate a node as the top node for the analysis or the interpretation@ \
           Default: all nodes with \"--%%MAIN\" annotations in source if any, otherwise@ \
           all nodes that are not depended on by another node\
@@ -3136,7 +3138,7 @@ module Global = struct
     (fun fmt ->
       Format.fprintf fmt
         "\
-          where <string> is a constant identifier from the Lustre input file@ \
+          where <string> is a constant identifier from the Lucent input file@ \
           Designate a constant declaration for which the corresponding generated function@ \
           is the top function for the analysis@ \
           Default: all constant declarations \
@@ -3154,7 +3156,7 @@ module Global = struct
     (fun fmt ->
       Format.fprintf fmt
         "\
-          where <string> is a type alias identifier from the Lustre input file@ \
+          where <string> is a type alias identifier from the Lucent input file@ \
           Designate a type declaration for which the corresponding generated node@ \
           is the top node for realizability analysis@ \
           Default: all type aliases \
@@ -3169,13 +3171,14 @@ module Global = struct
   ]
   let input_format_of_string = function
     | "extension" -> `Extension
-    | "lustre" -> `Lustre
+    (* "lustre" is the former name of the format *)
+    | "lucent" | "lustre" -> `Lustre
     | "horn" -> `Horn
     | "native" -> `Native
     | _ -> raise (Arg.Bad "Bad value for --input_format")
   let string_of_input_format = function
     | `Extension -> "extension"
-    | `Lustre -> "lustre"
+    | `Lustre -> "lucent"
     | `Horn -> "horn"
     | `Native -> "native"
   let input_format_values = [
@@ -3192,6 +3195,9 @@ module Global = struct
         "\
           where <string> can be %s@ \
           Format of input file@ \
+          \"extension\" reads files ending in .kind2 as native input, and any@ \
+          other file (.luce, .lus) as Lucent@ \
+          \"lustre\" is accepted as a synonym of \"lucent\"@ \
           Default: %s\
         "
         input_format_values
@@ -3788,7 +3794,7 @@ let check_nonvacuity_default = true
   let check_subproperties () = !check_subproperties
 
 
-  (* Reject unguarded pre's in Lustre file. *)
+  (* Reject unguarded pre's in Lucent file. *)
   let lus_strict_default = false
   let lus_strict = ref lus_strict_default
   let _ = add_spec ~kind2_only:true
@@ -3797,7 +3803,7 @@ let check_nonvacuity_default = true
     (fun fmt ->
       Format.fprintf fmt
         "\
-          Strict mode in Lustre: uninitialized pre expressions@ \
+          Strict mode in Lucent: uninitialized pre expressions@ \
           are not allowed when this flag is present@ \
           Default: %a\
         "
@@ -3805,7 +3811,7 @@ let check_nonvacuity_default = true
     )
   let lus_strict () = !lus_strict
 
-  (* Reject include directives in Lustre files. *)
+  (* Reject include directives in Lucent files. *)
   let lus_no_include_default = false
   let lus_no_include = ref lus_no_include_default
   let _ = add_spec ~kind2_only:true
@@ -3814,14 +3820,14 @@ let check_nonvacuity_default = true
     (fun fmt ->
       Format.fprintf fmt
         "\
-          Reject include statements in Lustre source files.@ \
+          Reject include statements in Lucent source files.@ \
           Default: %a\
         "
         fmt_bool lus_no_include_default
     )
   let lus_no_include () = !lus_no_include
 
-  (* Reject unguarded pre's in Lustre file. *)
+  (* Reject unguarded pre's in Lucent file. *)
   let lus_push_pre_default = false
   let lus_push_pre = ref lus_push_pre_default
   let _ = add_spec ~kind2_only:true

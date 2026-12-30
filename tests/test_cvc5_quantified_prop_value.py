@@ -57,7 +57,7 @@ def without_subsolver_option():
     ids=["bmc", "bmc_ind"],
 )
 def test_cvc5_quantified_prop_value(tmp_path, engines):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     wrapper = tmp_path / "cvc5"
     wrapper.write_text(

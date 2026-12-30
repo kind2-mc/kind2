@@ -18,7 +18,7 @@ model = (
     Path(__file__).parent
     / "regression"
     / "falsifiable"
-    / "array_read_oob_in_type.lus"
+    / "array_read_oob_in_type.luce"
 )
 
 checks = [

@@ -81,7 +81,7 @@ tel
 
 def test_let_levels_semantics(tmp_path):
     for name, model in {"levels": levels, "call": call}.items():
-        path = tmp_path / f"{name}.lus"
+        path = tmp_path / f"{name}.luce"
         path.write_text(model)
         assert answers(path, "--enable", "BMC", "--enable", "IND") == {
             "holds": "valid",
@@ -115,6 +115,6 @@ tel
 def test_many_stateless_locals(tmp_path):
     # 2000 stateless locals, which took more than 3 GB before any engine
     # started
-    path = tmp_path / "table.lus"
+    path = tmp_path / "table.luce"
     path.write_text(lookup_table(1000))
     assert answers(path, "--enable", "BMC") == {"fails": "falsifiable"}

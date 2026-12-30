@@ -97,7 +97,7 @@ let setup : unit -> any_input = fun () ->
     let input_system = 
       match Flags.input_format () with
       | `Lustre -> (
-        KEvent.log L_debug "Lustre input detected";
+        KEvent.log L_debug "Lucent input detected";
         match InputSystem.read_input_lustre (Flags.only_parse ()) in_file with
         | Some in_sys -> Input in_sys
         | None -> (

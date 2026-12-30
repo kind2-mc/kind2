@@ -7,7 +7,7 @@ checks. The second call now reuses the instance of the first, and the
 function's checks appear once.
 
 Calls of a node are not shared: a node is not a function of its arguments
-(see falsifiable/node_calls_not_shared.lus).
+(see falsifiable/node_calls_not_shared.luce).
 """
 
 import json
@@ -37,7 +37,7 @@ tel
 
 
 def test_identical_calls_share_an_instance(tmp_path):
-    path = tmp_path / "shared_function_calls.lus"
+    path = tmp_path / "shared_function_calls.luce"
     path.write_text(model)
     arg_list = [arg for pair in common_args.items() for arg in pair]
     proc = subprocess.run(

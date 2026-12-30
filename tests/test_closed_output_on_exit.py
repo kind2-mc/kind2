@@ -98,7 +98,7 @@ def test_solvers_killed_with_output_closed(tmp_path, mode, stop, output):
     # without going through the exit path
     if mode and stop == "timeout" and sys.platform == "win32":
         pytest.skip("the interpreter does not time out on Windows")
-    path = tmp_path / "late_cex.lus"
+    path = tmp_path / "late_cex.luce"
     path.write_text(model)
     # Long enough for the test to see the solvers start before the run times
     # out. On Windows, Kind 2 starts slower and each look at its children

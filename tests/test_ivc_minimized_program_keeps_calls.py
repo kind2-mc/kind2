@@ -40,20 +40,20 @@ def run_kind2(args, path):
 
 
 def test_minimized_program_keeps_call_arguments(tmp_path):
-    path = tmp_path / "ivc_minimized_calls.lus"
+    path = tmp_path / "ivc_minimized_calls.luce"
     path.write_text(model)
     min_dir = tmp_path / "minimized"
     run = run_kind2(
         common_args
         | {
             "--ivc": "true",
-            "--minimize_program": "valid_lustre",
+            "--minimize_program": "valid_lucent",
             "--ivc_output_dir": str(min_dir),
             "--output_dir": str(tmp_path / "out"),
         },
         path,
     )
-    minimized = sorted(min_dir.glob("*.lus"))
+    minimized = sorted(min_dir.glob("*.luce"))
     assert minimized, run.stdout
     for program in minimized:
         rerun = run_kind2(

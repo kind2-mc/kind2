@@ -5,7 +5,7 @@ template at the points of its traces, which are values of the inputs, and
 these can be large. A coefficient that is an unknown was multiplied by them,
 which made the solver branch on integers: its time on the same query ranged
 from under a second to minutes with its random seed alone, and a Windows run
-of contractck/function_max_of_three_inputs.lus went past its timeout. A
+of contractck/function_max_of_three_inputs.luce went past its timeout. A
 coefficient known to be -1, 0 or 1 now selects the feature, its negation or
 zero instead.
 
@@ -51,7 +51,7 @@ def is_unit(query, c):
 
 
 def test_unit_coefficients_are_selected(tmp_path):
-    path = tmp_path / "unit_coefficients.lus"
+    path = tmp_path / "unit_coefficients.luce"
     path.write_text(model)
     args = common_args | {"--enable": "CONTRACTCK"}
     arg_list = [arg for pair in args.items() for arg in pair]

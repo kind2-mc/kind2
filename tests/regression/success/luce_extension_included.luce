@@ -1,0 +1,6 @@
+-- Included by luce_extension.luce, and a test on its own
+node Count (b: bool) returns (n: int);
+let
+  n = (0 -> pre n) + (if b then 1 else 0);
+  check "nonnegative" n >= 0;
+tel

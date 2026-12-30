@@ -3,7 +3,7 @@
 They are named '<n>_glast_<x>', and hidden from counterexamples. A user
 variable whose name merely has the segment 'glast', such as 'my_glast', is
 shown as any other (its refinement type is checked too, see
-regression/falsifiable/user_var_named_like_last_local.lus).
+regression/falsifiable/user_var_named_like_last_local.luce).
 """
 
 import subprocess
@@ -42,7 +42,7 @@ def table_names(output, header):
 
 
 def test_counterexample_locals(tmp_path):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "30"}
     arg_list = [arg for pair in args.items() for arg in pair]

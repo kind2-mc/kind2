@@ -32,7 +32,7 @@ tel
 
 
 def answer(tmp_path, extra):
-    path = tmp_path / "rec_contract_unrollings.lus"
+    path = tmp_path / "rec_contract_unrollings.luce"
     path.write_text(model)
     args = common_args | {
         "--compositional": "true",
@@ -66,7 +66,7 @@ def test_two_unrollings_prove_it(tmp_path):
 
 
 def test_the_number_must_be_positive(tmp_path):
-    path = tmp_path / "rec_contract_unrollings.lus"
+    path = tmp_path / "rec_contract_unrollings.luce"
     path.write_text(model)
     proc = subprocess.run(
         [kind2_bin, "--rec_contract_unrollings", "0", str(path)],
@@ -107,7 +107,7 @@ tel
 
 @pytest.mark.parametrize("modular", ["false", "true"])
 def test_mutual_recursion_left_unknown(tmp_path, modular):
-    path = tmp_path / "rec_contract_unrollings_mutual.lus"
+    path = tmp_path / "rec_contract_unrollings_mutual.luce"
     path.write_text(mutual_model)
     args = common_args | {
         "--lus_main": "F",

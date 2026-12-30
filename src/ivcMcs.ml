@@ -516,10 +516,10 @@ let fill_input_types_hashtbl ast =
   in
   List.iter aux_decl ast
 
-let minimize_lustre_ast ?(valid_lustre=false) in_sys (_,loc_core,_) ast =
+let minimize_lustre_ast ?(valid_lucent=false) in_sys (_,loc_core,_) ast =
   fill_input_types_hashtbl ast ;
   let undef_expr =
-    if valid_lustre
+    if valid_lucent
     then
       (* We construct a map that associate to each position a list of state vars
           that correspond to the state vars characterizing this position (if any) *)

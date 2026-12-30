@@ -196,7 +196,7 @@ Integer division and modulo follow the Euclidean definition, as in SMT-LIB:
 `m mod n` is never negative, and `m div n` is rounded accordingly (towards
 negative infinity when `n` is positive), so `(-7) div 2` is `-4` and
 `(-7) mod 2` is `1`, where C gives `-3` and `-1`
-(see [Integer division and modulo]({{< relref "/inputs-and-outputs/lustre#integer-division-and-modulo" >}})).
+(see [Integer division and modulo]({{< relref "/inputs-and-outputs/lucent#integer-division-and-modulo" >}})).
 The arithmetic operators (`+` and so on) are overloaded as they apply
 both to `int` and `real` terms.
 The binary operators, however, are applicable only to arguments of the same type
@@ -1324,7 +1324,7 @@ falsified.
 The two are often used together:
 
 ```bash
-kind2 --modular true --compositional true <file>.lus
+kind2 --modular true --compositional true <file>.luce
 ```
 
 Analyzed this way, each node is verified once against its own contract, and
@@ -1373,7 +1373,7 @@ as there is no implementation to witness realizability.
 Kind 2 performs the check when the `CONTRACTCK` engine is enabled:
 
 ```bash
-kind2 --enable CONTRACTCK <file>.lus
+kind2 --enable CONTRACTCK <file>.luce
 ```
 
 Kind 2 also checks the realizability of a node's *environment*---that the
@@ -1393,7 +1393,7 @@ For more examples, see the Kind 2 web application at
 [https://kind.cs.uiowa.edu/app/](https://kind.cs.uiowa.edu/app/).
 
 For the full language reference, see
-[Kind 2 Input]({{< relref "/inputs-and-outputs/lustre" >}}); the pages
+[Kind 2 Input]({{< relref "/inputs-and-outputs/lucent" >}}); the pages
 alongside it cover each type in depth, and
 [Advanced Features]({{< relref "/advanced-features" >}}) covers what Kind 2
 can do beyond proving properties invariant.

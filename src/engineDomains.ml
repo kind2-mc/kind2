@@ -103,7 +103,7 @@ let signals_to_block =
 
    Four times less often closes that gap on Linux and macOS. On
    Windows the wait at that safe point costs seconds, so it does not.
-   Measured there on four cores, `test-issue-127.lus [slice_on]` at
+   Measured there on four cores, `test-issue-127.luce [slice_on]` at
    `--timeout 84`, two runs per size:
 
      1M words   70s, 73s, killed at 204s twice    ~50 freezes

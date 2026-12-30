@@ -9,7 +9,7 @@ the model elements (assumptions, guarantees, stateful equations, or node calls) 
 To enable minimal cut set generation, run
 
 ```text
-kind2 <lustre_file> --enable MCS
+kind2 <lucent_file> --enable MCS
 ```
 
 ## Options
@@ -28,7 +28,7 @@ kind2 <lustre_file> --enable MCS
 
 ## Example
 
-Let's consider the following Lustre code:
+Let's consider the following Lucent code:
 
 ```lustre
 contract spec(x,y: real) returns(z: real);
@@ -54,7 +54,7 @@ If you are interesting in determining a minimal set of the weak assumptions of t
 you can run this command:
 
 ```text
-kind2 <lustre_file> --enable MCS --mcs_category annotations
+kind2 <lucent_file> --enable MCS --mcs_category annotations
 ```
 
 Note that `--mcs_category annotations` is not required since it is the default value.
@@ -73,5 +73,5 @@ In the example above, the `weakly` keywork is used to annotate the assumptions a
 Alternatively, if we want to compute a MCS over all the assumptions and guarantees, we can change the category to `contracts`:
 
 ```text
-kind2 <lustre_file> --enable MCS --mcs_category contracts
+kind2 <lucent_file> --enable MCS --mcs_category contracts
 ```

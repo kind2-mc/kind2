@@ -42,7 +42,7 @@ def test_solver_path_with_space(tmp_path, solver, executable):
     directory.mkdir()
     binary = directory / executable
     os.symlink(installed, binary)
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     flag = {"cvc5": "--cvc5_bin", "Z3": "--z3_bin", "Yices2": "--yices2_bin"}
     args = common_args | {"--timeout": "20"}
@@ -83,7 +83,7 @@ def test_proof_with_space_in_paths(tmp_path):
     binary = directory / "cvc5"
     os.symlink(installed, binary)
     output_dir = directory / "output dir"
-    path = directory / "model file.lus"
+    path = directory / "model file.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "60"}
     arg_list = [arg for pair in args.items() for arg in pair]
@@ -142,7 +142,7 @@ def test_certificate_with_space_in_paths(tmp_path):
     wrapper = directory / "jkind"
     wrapper.write_text(f'#!/bin/sh\nexec {shlex.quote(jkind)} "$@"\n')
     wrapper.chmod(0o755)
-    path = directory / "model file.lus"
+    path = directory / "model file.luce"
     path.write_text(certificate_model)
     args = common_args | {"--timeout": "60"}
     arg_list = [arg for pair in args.items() for arg in pair]

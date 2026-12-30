@@ -58,9 +58,9 @@ val separate_ivc_by_category : Scope.t -> ivc -> (ivc * ivc)
 (** [minimize_lustre_ast in_sys ivc ast]
     minimizes the lustre AST [ast] according to the inductive validity core [ivc].
     The parameters [in_sys] should be the same as the one used to generate [ivc].
-    The optional parameter [valid_lustre] (default: false) determine whether the generated AST must be
+    The optional parameter [valid_lucent] (default: false) determine whether the generated AST must be
     a valid lustre program or a more concise and easily readable program. *)
-val minimize_lustre_ast : ?valid_lustre:bool -> 'a InputSystem.t -> ivc -> LustreAst.t -> LustreAst.t
+val minimize_lustre_ast : ?valid_lucent:bool -> 'a InputSystem.t -> ivc -> LustreAst.t -> LustreAst.t
 
 val is_ivc_approx : ivc -> bool
 

@@ -22,7 +22,7 @@ model = (
     / "falsifiable"
     / "compositional"
     / "modular"
-    / "refinement_callee_invariants.lus"
+    / "refinement_callee_invariants.luce"
 )
 
 

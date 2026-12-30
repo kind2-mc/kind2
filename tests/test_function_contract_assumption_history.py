@@ -23,7 +23,7 @@ model = (
     / "regression"
     / "falsifiable"
     / "compositional"
-    / "function_temporal_contract_assumption_history.lus"
+    / "function_temporal_contract_assumption_history.luce"
 )
 
 

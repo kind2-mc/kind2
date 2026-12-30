@@ -5,16 +5,16 @@ weight: 3
 
 > **Experimental feature**
 
-## Lustre arrays
+## Lucent arrays
 
 Kind 2 supports the traditional Lustre V5 syntax for arrays.
 
 ### Declarations
 
 Array variables can be declared as global, local or as input/output of
-nodes. Arrays in Lustre are always indexed by integers (type `int` in Lustre),
+nodes. Arrays in Lucent are always indexed by integers (type `int` in Lucent),
 and the type of an array variable is written with the syntax `t ^ <size>` where
-`t` is a Lustre type and `<size>` is an integer literal or a constant symbol.
+`t` is a Lucent type and `<size>` is an integer literal or a constant symbol.
 
 The following
 
@@ -98,7 +98,7 @@ A = [2, 5, 7];
 ```
 
 This defines an array `A` of size 3 whose elements are 2, 5 and 7. Another way
-to construct Lustre arrays is to have each elements be the same value. This can
+to construct Lucent arrays is to have each elements be the same value. This can
 be done with expressions of the form `<value> ^ <size>`. For example the two
 following definitions are equivalent.
 
@@ -360,7 +360,7 @@ V5](http://www.di.ens.fr/~pouzet/cours/mpri/manual_lustre.ps):
 
 ## Extension to unbounded arrays
 
-Kind 2 extends Lustre to arrays whose size is an *unbounded* constant, that
+Lucent extends Lustre to arrays whose size is an *unbounded* constant, that
 is, a constant whose value is not given. [Array
 comprehensions](#array-comprehensions) define such arrays element-wise, and
 quantifiers in specifications express properties of all their elements. This
@@ -373,7 +373,7 @@ with actual values, and checks the properties *for any* array sizes.
 Earlier versions of Kind 2 defined arrays element-wise with equations of the
 form `A[i] = <term(i)>;`. These equations are no longer supported: Kind 2
 rejects them, and an array comprehension or a [recursive
-function]({{< relref "/inputs-and-outputs/lustre#recursive-functions" >}})
+function]({{< relref "/inputs-and-outputs/lucent#recursive-functions" >}})
 defines the array instead.
 
 - When `<term(i)>` does not refer to `A`, or only to previous values of `A`
@@ -463,7 +463,7 @@ tel
 ```
 
 Defining a generic homomorphic extension of node calls is not possible because
-nodes are not first order objects in Lustre.
+nodes are not first order objects in Lucent.
 
 ##### Parameterized systems
 
@@ -541,7 +541,7 @@ and the other lazy guards the call is under. In particular, the assumptions of
 the callee are not required at a step where no value of `i` does, for example
 when the range of `i` is empty. A call whose arguments mention `i` is only
 accepted for the
-[functions]({{< relref "/inputs-and-outputs/lustre#functions" >}}) that can be
+[functions]({{< relref "/inputs-and-outputs/lucent#functions" >}}) that can be
 inlined or applied to a quantified variable.
 
 A node has state, and so does an operand of a lazy construct that uses `pre`
@@ -609,7 +609,7 @@ is currently defined as a function that meets all the following criteria:
   local variable of an array type.
 
 A quantified variable may also appear in the arguments of a call to a
-[recursive function]({{< relref "/inputs-and-outputs/lustre#how-recursive-functions-are-analyzed" >}})
+[recursive function]({{< relref "/inputs-and-outputs/lucent#how-recursive-functions-are-analyzed" >}})
 that Kind 2 defines at the SMT level. The function must meet the second and
 third criteria above, whatever the analysis: there is no proof obligation on
 its outputs, or it is annotated as transparent, and it has no `assert`

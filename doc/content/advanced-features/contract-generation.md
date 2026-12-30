@@ -15,6 +15,6 @@ Internally, this feature is implemented by running invariant generation on the
 input system up to some depth, specified by flag `--contract_gen_depth`. Doing
 so will discover equivalence and implication invariants over the system. The
 ones that talk only about the input / outputs of the systems are used to create
-the contract dumped in a Lustre file in the output directory.
+the contract dumped in a Lucent file in the output directory.
 Note that the restriction to just input and output variables causes many of the
 generated invariants to be discarded currently.

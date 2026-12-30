@@ -30,7 +30,7 @@ needs_refinement = (
     / "success"
     / "ic3ia"
     / "declined"
-    / "ic3ia_quantified_pre_sound.lus"
+    / "ic3ia_quantified_pre_sound.luce"
 )
 
 # The same fact about the current state, which the initial predicates settle
@@ -93,7 +93,7 @@ def test_mathsat_declines_the_refinement():
     shutil.which(ic3ia_solver) is None, reason=f"{ic3ia_solver} is not installed"
 )
 def test_mathsat_proves_without_refinement(tmp_path):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(needs_none)
     answers, logs, out = run(path, *ic3ia_with("MathSAT"))
     assert answers.get("p") == "valid", out

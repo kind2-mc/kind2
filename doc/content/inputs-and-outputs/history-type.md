@@ -15,7 +15,7 @@ at any time `t >= 0`, there exists a `k` in the interval `[0, t]` such that
 For instance, given a node with an input stream `x` and an output
 stream `y`, both with the same type, the property <span class="title-ref">the current value of stream y
 equals the current value or a previous value of a stream x plus one</span>
-can't be expressed in Lustre. However, using the type constructor
+can't be expressed in Lucent. However, using the type constructor
 `history`, one can easily express the property as
 `exists (z: history(x)) y=z+1`.
 

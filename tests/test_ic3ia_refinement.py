@@ -26,7 +26,7 @@ model = (
     / "ic3ia"
     / "compositional"
     / "modular"
-    / "ic3ia_refinement_sliced.lus"
+    / "ic3ia_refinement_sliced.luce"
 )
 
 

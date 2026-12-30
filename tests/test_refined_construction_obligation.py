@@ -192,7 +192,7 @@ case_ids = [
 
 @pytest.mark.parametrize("model,expected", cases, ids=case_ids)
 def test_one_obligation_per_construction(tmp_path, model, expected):
-    path = tmp_path / "refined_construction.lus"
+    path = tmp_path / "refined_construction.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "60"}
     arg_list = [arg for pair in args.items() for arg in pair]

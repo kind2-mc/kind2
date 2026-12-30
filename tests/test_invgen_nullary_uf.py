@@ -33,7 +33,7 @@ tel
 
 
 def test_constant_uf_not_mined(tmp_path):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     # The default timeout: the property is proved at once, but a shorter
     # one was reached on a slow runner, where "Wallclock timeout." is logged

@@ -55,7 +55,7 @@ def zombie_children(pid):
 
 @pytest.mark.skipif(sys.platform == "win32", reason="no zombie processes on Windows")
 def test_killed_solvers_are_reaped(tmp_path):
-    path = tmp_path / "many_nodes.lus"
+    path = tmp_path / "many_nodes.luce"
     path.write_text(model)
     args = common_args | {"--modular": "true"}
     arg_list = [arg for pair in args.items() for arg in pair]

@@ -55,9 +55,9 @@ def analyses_of(model, top, extra):
 @pytest.mark.parametrize(
     "model, top",
     [
-        ("rec_def_contract_refined.lus", "main"),
-        ("rec_def_mutual_refined.lus", "main"),
-        ("rec_refinement_callee_guarantee.lus", "reverse"),
+        ("rec_def_contract_refined.luce", "main"),
+        ("rec_def_mutual_refined.luce", "main"),
+        ("rec_refinement_callee_guarantee.luce", "reverse"),
     ],
 )
 def test_learned_values_prove_in_first_refinement(model, top):
@@ -72,8 +72,8 @@ def test_learned_values_prove_in_first_refinement(model, top):
 @pytest.mark.parametrize(
     "model, top",
     [
-        ("rec_def_contract_refined.lus", "main"),
-        ("rec_def_mutual_refined.lus", "main"),
+        ("rec_def_contract_refined.luce", "main"),
+        ("rec_def_mutual_refined.luce", "main"),
     ],
 )
 def test_without_learned_values_the_limit_is_too_low(model, top):
@@ -83,6 +83,6 @@ def test_without_learned_values_the_limit_is_too_low(model, top):
 
 # A property the function itself falsifies is not proved by the values
 def test_learned_values_do_not_prove_a_false_property():
-    of_main = analyses_of("rec_genuine_mixed.lus", "main", {})
+    of_main = analyses_of("rec_genuine_mixed.luce", "main", {})
     assert of_main[-1]["needs"] == "valid", of_main[-1]
     assert of_main[-1]["wrong"] == "falsifiable", of_main[-1]

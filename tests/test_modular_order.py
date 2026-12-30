@@ -22,7 +22,7 @@ model = (
     / "falsifiable"
     / "compositional"
     / "modular"
-    / "modular_order.lus"
+    / "modular_order.luce"
 )
 
 

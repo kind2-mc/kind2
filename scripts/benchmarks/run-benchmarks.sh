@@ -18,7 +18,7 @@
 # permissions and limitations under the License.                        #
 #########################################################################
 
-# Run a single Kind 2 binary over every *.lus file under one or more benchmark
+# Run a single Kind 2 binary over every *.luce or *.lus file under one or more benchmark
 # directories, sequentially, and write a stat file with one line per benchmark:
 #
 #     <relative/path.lus> <Result> <wall_seconds>
@@ -35,7 +35,7 @@
 # Usage:
 #   run-benchmarks.sh <kind2_bin> <timeout_seconds> <out_stat> <bench_root> [subdir...]
 #
-# If no subdir is given, all *.lus under <bench_root> are run.
+# If no subdir is given, all *.luce and *.lus files under <bench_root> are run.
 # Extra Kind 2 flags can be passed via the KIND2_EXTRA_ARGS environment variable.
 
 set -u
@@ -92,7 +92,7 @@ HARD_TIMEOUT=$((TIMEOUT + 15))
 : > "$OUT_STAT"
 
 # Deterministic ordering so head/base stat files line up and diffs are stable.
-mapfile -t FILES < <(find "${SEARCH_DIRS[@]}" -type f -iname '*.lus' | sort)
+mapfile -t FILES < <(find "${SEARCH_DIRS[@]}" -type f \( -iname '*.luce' -o -iname '*.lus' \) | sort)
 
 # Optional round-robin sharding so several jobs can split the set. With
 # SHARD_COUNT>1, this job runs only the files whose position in the sorted list
@@ -112,7 +112,7 @@ if [ "$SHARD_COUNT" -gt 1 ]; then shard_field=" $SHARD_INDEX"; else shard_field=
 
 total=${#FILES[@]}
 if [ "$total" -eq 0 ]; then
-  echo "ERROR: no *.lus benchmarks found under: ${SEARCH_DIRS[*]} (shard ${SHARD_INDEX}/${SHARD_COUNT})" >&2
+  echo "ERROR: no *.luce or *.lus benchmarks found under: ${SEARCH_DIRS[*]} (shard ${SHARD_INDEX}/${SHARD_COUNT})" >&2
   exit 2
 fi
 

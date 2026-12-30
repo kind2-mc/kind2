@@ -146,7 +146,7 @@ tel
 
 
 def run_ic3qe(tmp_path, model, extra={}):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "30"} | extra
     arg_list = [arg for pair in args.items() for arg in pair]

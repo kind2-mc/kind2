@@ -31,7 +31,7 @@ cases = [
 
 
 def interpret(tmp_path, input_file):
-    lus = tmp_path / "sign.lus"
+    lus = tmp_path / "sign.luce"
     lus.write_text(model)
     arg_list = [arg for pair in common_args.items() for arg in pair]
     proc = run_kind2(

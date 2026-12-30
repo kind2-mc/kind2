@@ -25,7 +25,7 @@ tel
 
 @pytest.mark.parametrize("push_pre", ["false", "true"])
 def test_push_pre_keeps_pre_of_lazy_ite(tmp_path, push_pre):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     args = common_args | {
         "--timeout": "10",

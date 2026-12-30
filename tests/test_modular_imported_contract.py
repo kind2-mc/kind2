@@ -100,7 +100,7 @@ tel
 
 
 def run_kind2(tmp_path, model, *extra, modular="true", json_output=True):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     args = common_args | {"--modular": modular}
     arg_list = [arg for pair in args.items() for arg in pair]

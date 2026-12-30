@@ -25,7 +25,7 @@ tel
     "slice_", ["1..2", "1 .. 2", "0x1..0x2", "0x1 .. 0x2", "0..0x1", "0x0..1"]
 )
 def test_numeral_before_dotdot(tmp_path, slice_):
-    lus = tmp_path / "slice.lus"
+    lus = tmp_path / "slice.luce"
     lus.write_text(model.format(slice_))
     arg_list = [arg for pair in common_args.items() for arg in pair]
     proc = run_kind2([kind2_bin, *arg_list, "--only_parse", "true", str(lus)])

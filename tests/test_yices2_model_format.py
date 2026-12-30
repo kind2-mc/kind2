@@ -71,7 +71,7 @@ def run_kind2(path, flags):
     ],
 )
 def test_yices2_model_option(tmp_path, version, model_option):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(valid_model)
     log = tmp_path / "args.log"
     wrapper = tmp_path / "yices-smt2"
@@ -101,7 +101,7 @@ def test_yices2_model_option(tmp_path, version, model_option):
     ids=["valid", "falsified"],
 )
 def test_installed_yices2(tmp_path, model, code):
-    path = tmp_path / "model.lus"
+    path = tmp_path / "model.luce"
     path.write_text(model)
     run = run_kind2(path, [])
     assert run.returncode == code, run.stdout + run.stderr

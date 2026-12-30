@@ -80,7 +80,7 @@ tel
 def run(tmp_path, model, solver, *extra):
     if shutil.which(solvers[solver]) is None:
         pytest.skip(f"{solvers[solver]} is not installed")
-    path = tmp_path / "quantified_call_undefined_function.lus"
+    path = tmp_path / "quantified_call_undefined_function.luce"
     path.write_text(model)
     args = common_args | {"--timeout": "20", "--smt_solver": solver}
     arg_list = [arg for pair in args.items() for arg in pair]

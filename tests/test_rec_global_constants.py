@@ -43,8 +43,8 @@ def answers(model, mode):
 @pytest.mark.parametrize(
     "model, mode",
     [
-        ("rec_eval_global_constants.lus", {}),
-        ("compositional/modular/rec_eval_global_constants.lus", COMPOSITIONAL),
+        ("rec_eval_global_constants.luce", {}),
+        ("compositional/modular/rec_eval_global_constants.luce", COMPOSITIONAL),
     ],
 )
 @pytest.mark.parametrize("arrays", [{}, {"--smt_arrays": "true"}])
@@ -58,7 +58,7 @@ def test_calls_evaluated_under_constants(model, mode, arrays):
 
 def test_right_checks_proved_with_enough_unrollings():
     found = answers(
-        falsifiable / "rec_eval_global_constants.lus",
+        falsifiable / "rec_eval_global_constants.luce",
         {"--rec_unrollings": "12"},
     )
     assert found == {
