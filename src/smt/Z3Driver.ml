@@ -46,7 +46,13 @@ let cmd_line
   in
   let timeout = Lib.min_option timeout_global timeout_local in
 
-  let base_cmd = [| z3_bin; "-smt2"; "-in" |] in
+  let base_cmd =
+    [| z3_bin; "-smt2"; "-in";
+       (* Z3 options used by Dafny 4.11 *)
+       "auto_config=false"; "smt.mbqi=false"; "smt.case_split=3";
+       "smt.qi.eager_threshold=44"; "smt.delay_units=true";
+       "smt.arith.solver=2" |]
+  in
   match timeout with
   | None -> base_cmd
   | Some timeout ->
