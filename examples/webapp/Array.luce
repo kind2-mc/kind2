@@ -1,0 +1,8 @@
+node slide (const n: int; s: int) returns (A: int^n);
+(*@contract
+  assume n > 1;
+*)
+let
+    A = (if i = 0 then s else (-1 -> pre A[if i > 0 then i - 1 else 0]) foreach i)^n;
+    --%PROPERTY true -> A[1] = pre s;
+tel

@@ -1,0 +1,37 @@
+name: Kind 2 Webapp
+
+# The web app is built and published from kind2-mc/webapp. Its examples are the
+# files of examples/webapp/ here, which it fetches each time it builds, so all
+# this repository has to do is tell it to build again when they change.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'examples/webapp/**'
+      - '.github/workflows/kind2-webapp.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  notify:
+    # A fork has neither the secret nor any business republishing the web app.
+    if: github.repository == 'kind2-mc/kind2'
+
+    runs-on: ubuntu-latest
+
+    steps:
+    # GITHUB_TOKEN is scoped to this repository, so it cannot reach the web app
+    # one. WEBAPP_DISPATCH_TOKEN is a fine-grained personal access token whose
+    # resource owner is the kind2-mc organization, limited to the single
+    # repository kind2-mc/webapp, with the Contents permission set to read and
+    # write, which is what the dispatch endpoint requires. Such a token expires
+    # within a year, and this job is where that shows up: reissue it to the
+    # same shape and this keeps working.
+    - name: Ask the web app repository to build
+      env:
+        GH_TOKEN: ${{ secrets.WEBAPP_DISPATCH_TOKEN }}
+      run: |
+        jq -n '{event_type: "kind2-examples"}' \
+          | gh api repos/kind2-mc/webapp/dispatches --input -
