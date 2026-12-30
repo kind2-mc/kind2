@@ -25,13 +25,14 @@ jobs:
     # GITHUB_TOKEN is scoped to this repository, so it cannot reach the web app
     # one. WEBAPP_DISPATCH_TOKEN is a fine-grained personal access token whose
     # resource owner is the kind2-mc organization, limited to the single
-    # repository kind2-mc/webapp, with the Contents permission set to read and
-    # write, which is what the dispatch endpoint requires. Such a token expires
-    # within a year, and this job is where that shows up: reissue it to the
-    # same shape and this keeps working.
+    # repository kind2-mc/webapp, with the Actions permission set to read and
+    # write, which is what the workflow dispatch endpoint requires. It can start
+    # runs of the web app's workflows but cannot change its code. Such a token
+    # expires within a year, and this job is where that shows up: reissue it to
+    # the same shape and this keeps working.
     - name: Ask the web app repository to build
       env:
         GH_TOKEN: ${{ secrets.WEBAPP_DISPATCH_TOKEN }}
       run: |
-        jq -n '{event_type: "kind2-examples"}' \
-          | gh api repos/kind2-mc/webapp/dispatches --input -
+        gh api --method POST repos/kind2-mc/webapp/actions/workflows/deploy.yml/dispatches \
+          -f ref=main
