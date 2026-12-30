@@ -1,0 +1,24 @@
+-- s() = 1,2,3,3,3,3,...
+node s () returns (X: int);
+let
+  X = 1 -> if (pre X) < 3 then (pre X) + 1 else 3 ;
+tel
+
+-- more compact version of s
+node s1 () returns (X:  int);
+let
+  X = 1 -> pre (2 -> 3);
+tel
+-- (2 -> 3)     =   2, 3, 3, 3, ...
+-- pre (2 -> 3) =  //, 2, 3, 3, ...
+-- X            =   1, 2, 3, 3, ...
+
+
+-- observer node that returns true iff s() is the same as s1()
+node obs_s() returns (OK: bool);
+let
+  OK = (s() = s1());
+
+--%MAIN;
+--%PROPERTY OK;
+tel
