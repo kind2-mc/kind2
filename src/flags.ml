@@ -734,6 +734,27 @@ module BmcKind = struct
     )
   let lazy_invariants () = !lazy_invariants
 
+  let split_props_default = false
+  let split_props = ref split_props_default
+  let _ = add_spec
+    "--ind_split_props"
+    (bool_arg split_props)
+    (fun fmt ->
+      Format.fprintf fmt
+        "@[<v>\
+          Check the properties one at a time in the inductive step, in@ \
+          the order they are given, rather than their conjunction in one@ \
+          query. Every property assumes all the others in the previous@ \
+          states, and the ones checked before it in the current state as@ \
+          well; a pass that falsifies some property is repeated without@ \
+          it. Helps when the negation of many quantified properties in@ \
+          one query overwhelms the solver.@ \
+          Default: %a\
+        @]"
+        fmt_bool split_props_default
+    )
+  let split_props () = !split_props
+
 end
 
 
