@@ -31,3 +31,5 @@ k-Induction can be tweaked with the following options.
 - `--ind_compress_same_pred <bool>` (default `false`) -- compresses states if they have the same predecessors (experimental)
 
 `--ind_lazy_invariants <bool>` (default `false`) -- deactivates eager use of invariants in step. Instead, when a step counterexample is found each invariant is evaluated on the model until one blocks it. The invariant is then asserted to block the counterexample, and step starts a new check-sat.
+
+`--ind_split_props <bool>` (default `false`) -- checks the properties one at a time in the inductive step, in the order they are given, instead of their conjunction in one query. Every property assumes all the others in the previous states, and the properties checked before it in the current state as well. If a pass falsifies some property, it is repeated without it. This helps when the negation of many quantified properties in one query overwhelms the solver.

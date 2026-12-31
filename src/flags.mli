@@ -436,6 +436,9 @@ module BmcKind : sig
 
   (** Lazy assertion of invariants. *)
   val lazy_invariants : unit -> bool
+
+  (** Check the properties one at a time in the inductive step *)
+  val split_props : unit -> bool
 end
 
 

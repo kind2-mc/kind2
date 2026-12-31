@@ -510,7 +510,110 @@ let split_closure
        loop (List.rev_append new_falsifiable falsifiable) new_list
   in
 
-  loop [] to_split
+  (* Checks the properties one at a time, in order: the negation of a
+     single property per query. As in the joint check, every property of
+     the pass is assumed in the previous states; in addition, the
+     properties found unfalsifiable earlier in the pass are assumed in the
+     current state, which is sound since their truth there was just
+     derived from the same assumptions: it is a lemma of the same
+     inductive step, and it lets a property that is a consequence of
+     earlier ones in the same state be proved in the same pass, where a
+     query with its negation alone would be satisfiable and cost the
+     solver a model. Those lemmas are guarded by an activation literal of
+     the pass: if the pass falsifies some property, the properties found
+     unfalsifiable assumed it, so the pass is repeated without the
+     falsified ones and with the lemmas of the previous pass retracted. *)
+  let rec sequential falsifiable list =
+
+    let pass_actlit = fresh_actlit () in
+    pass_actlit |> SMTSolver.declare_fun solver ;
+    let pass_actlit_term = pass_actlit |> term_of_actlit in
+
+    (* Positive actlits of every property of the pass *)
+    let pass_actlits =
+      list |> List.fold_left (
+        fun l (_,(actlit, _)) -> actlit :: l
+      ) optimistic_actlits
+    in
+
+    let rec pass unfals fals = function
+      | [] -> List.rev unfals, fals
+      | ((name, (_, term)) as p) :: rest ->
+
+        KEvent.check_termination () ;
+
+        KEvent.log L_info "IND @[<v>checking %s at k = %a@]"
+          name Numeral.pp_print_numeral k ;
+
+        let neg_term = term |> Term.mk_not |> Term.bump_state k in
+        let query =
+          neg_term ::
+            ( optimistic_terms
+              |> List.map (fun (_, (_, t)) -> t |> Term.bump_state k) )
+          |> Term.mk_and
+        in
+        let actlit = fresh_actlit () in
+        actlit |> SMTSolver.declare_fun solver ;
+        let actlit_term = actlit |> term_of_actlit in
+        Term.mk_implies [ actlit_term ; query ]
+        |> SMTSolver.assert_term solver ;
+
+        let all_actlits = actlit_term :: pass_actlit_term :: pass_actlits in
+
+        match split sys solver k [p] all_actlits with
+        | None ->
+          deactivate solver actlit_term ;
+          KEvent.log L_info "IND @[<v>%s unfalsifiable at k = %a@]"
+            name Numeral.pp_print_numeral k ;
+          (* Lemma of the pass: the property in the current state *)
+          Term.mk_implies [ pass_actlit_term ; Term.bump_state k term ]
+          |> SMTSolver.assert_term solver ;
+          pass (p :: unfals) fals rest
+        | Some (_, new_fals) ->
+          deactivate solver actlit_term ;
+          KEvent.log L_info "IND @[<v>%s falsified at k = %a@]"
+            name Numeral.pp_print_numeral k ;
+          pass unfals (List.rev_append new_fals fals) rest
+    in
+
+    match pass [] [] list with
+    | unfals, [] ->
+      deactivate solver pass_actlit_term ;
+      unfals, falsifiable
+    | [], fals ->
+      deactivate solver pass_actlit_term ;
+      [], List.rev_append fals falsifiable
+    | unfals, fals ->
+      deactivate solver pass_actlit_term ;
+      sequential (List.rev_append fals falsifiable) unfals
+  in
+
+  if Flags.BmcKind.split_props () then (
+    (* The properties are checked in the order of the source: the
+       obligations Kind 2 generated first, then the user's properties in
+       the order they were written, then the contract assumptions of the
+       called nodes and the guarantees, which usually depend on the
+       properties written as lemmas. The list comes in the reverse of the
+       source order. *)
+    let (_, _, trans) = sys in
+    let rank (name, _) =
+      match (TransSys.property_of_name trans name).Property.prop_source with
+      | Property.Generated _ | Property.Instantiated _
+      | Property.Candidate _ -> 0
+      | Property.PropAnnot _ -> 1
+      | Property.Assumption _ -> 2
+      | Property.Guarantee _
+      | Property.GuaranteeOneModeActive _
+      | Property.GuaranteeModeImplication _
+      | Property.NonVacuityCheck _
+      | Property.TerminationCheck _ -> 3
+    in
+    let ordered =
+      List.rev to_split |> List.stable_sort (fun p q -> compare (rank p) (rank q))
+    in
+    sequential [] ordered
+  )
+  else loop [] to_split
 
 
 (* Performs the next iteration after updating the context. Assumes the
