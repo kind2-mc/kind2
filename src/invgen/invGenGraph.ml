@@ -204,6 +204,34 @@ end
 (* |===| Functor! *)
 
 
+(** Returns a function telling whether the value of a term is undetermined in
+a model, or [None] if the model determines the value of every variable.
+
+A solver may leave a quantified formula undecided in a model, and give the
+formula itself as the value of the variable it defines. cvc5 does so when the
+query is satisfied whatever the value of the variable, and it cannot compute
+the value afterwards. No term that has such a variable can be evaluated. *)
+let undetermined_in model =
+  let is_undetermined = function
+    | Model.Term t -> Term.has_quantifier t
+    | Model.Map m -> Model.MIL.exists (fun _ t -> Term.has_quantifier t) m
+    | Model.Lambda _ -> false
+  in
+  let vars =
+    Model.to_list model
+    |> List.filter_map (
+      fun (var, value) -> if is_undetermined value then Some var else None
+    )
+    |> Var.VarSet.of_list
+  in
+  if Var.VarSet.is_empty vars then None else
+    Some (
+      fun term ->
+        Var.VarSet.inter (Term.vars_of_term term) vars
+        |> Var.VarSet.is_empty |> not
+    )
+
+
 (** Functor creating value specific graphs. *)
 module Make (Dom: DomainSig) : Graph = struct
 
@@ -1030,6 +1058,65 @@ digraph mode_graph {
     (* And start with that. *)
     |> loop new_reps Set.empty
 
+  (** Replaces a representative in the graph by a member of its class, whose
+  other members are [cl4ss]. *)
+  let replace_rep { map_up ; map_down ; classes ; values } rep rep' cl4ss =
+    let rename = fun set -> set |> Set.remove rep |> Set.add rep' in
+    let above, below = Map.find map_up rep, Map.find map_down rep in
+    above |> Set.iter (fun node -> apply rename node map_down) ;
+    below |> Set.iter (fun node -> apply rename node map_up) ;
+    Map.remove map_up rep ;
+    Map.remove map_down rep ;
+    Map.remove classes rep ;
+    Map.remove values rep ;
+    Map.replace map_up rep' above ;
+    Map.replace map_down rep' below ;
+    Map.replace classes rep' cl4ss
+
+  (** Removes a representative and its class from the graph. The nodes below it
+  are linked to the ones above it, as the relation is transitive. *)
+  let remove_rep ({ map_up ; map_down ; classes ; values } as graph) rep =
+    let above, below = Map.find map_up rep, Map.find map_down rep in
+    above |> Set.iter (fun node -> apply (Set.remove rep) node map_down) ;
+    below |> Set.iter (fun node -> apply (Set.remove rep) node map_up) ;
+    Map.remove map_up rep ;
+    Map.remove map_down rep ;
+    Map.remove classes rep ;
+    Map.remove values rep ;
+    below |> Set.iter (
+      fun low -> above |> Set.iter (fun high -> add_up graph low high)
+    )
+
+  (** Drops from the graph the terms whose value is undetermined in a model.
+
+  Giving them an arbitrary value instead could leave the graph as it is, and
+  the same candidates would be falsified again, forever.
+
+  Updates [reps], the representatives of the classes to stabilize. It adds the
+  classes that lost a term: the model may falsify nothing in what is left of
+  them, but it does not mean that they are stable. *)
+  let drop_undetermined model reps ({ classes } as graph) =
+    match undetermined_in model with
+    | None -> reps
+    | Some undetermined ->
+      Map.fold (fun rep cl4ss acc -> (rep, cl4ss) :: acc) classes []
+      |> List.fold_left (
+        fun reps (rep, cl4ss) ->
+          let kept = Set.filter (fun term -> undetermined term |> not) cl4ss in
+          if undetermined rep then (
+            let reps = Set.remove rep reps in
+            match Set.choose_opt kept with
+            | Some rep' ->
+              replace_rep graph rep rep' (Set.remove rep' kept) ;
+              Set.add rep' reps
+            | None -> remove_rep graph rep ; reps
+          ) else if Set.equal kept cl4ss then reps
+          else (
+            Map.replace classes rep kept ;
+            Set.add rep reps
+          )
+      ) reps
+
   (** Stabilizes the equivalence classes.
   Stabilizes classes one by one to send relatively few candidates to lsd. *)
   let [@ocaml.warning "-27"] stabilize_classes sys known stable_action query ({ classes } as graph) =
@@ -1070,6 +1157,9 @@ digraph mode_graph {
             KEvent.check_termination () ;
             (* Clear (NOT RESET) the value map for update. *)
             clear graph ;
+            let reps_to_update =
+              drop_undetermined model reps_to_update graph
+            in
             (* Stabilize graph. *)
             let reps_to_update =
               split_of_model sys reps_to_update model graph
@@ -1122,6 +1212,8 @@ digraph mode_graph {
       KEvent.check_termination () ;
       (* Clear (NOT RESET) the value map for update. *)
       clear graph ;
+      (* The classes are stable already, and stay so without some terms. *)
+      drop_undetermined model Set.empty graph |> ignore ;
       (* Stabilize graph. *)
       let reps_to_update =
         split_of_model sys Set.empty model graph
@@ -1169,8 +1261,8 @@ digraph mode_graph {
     stabilize_loop sys known lsd graph *)
 
   (* The state variables of the terms of the graph, the only ones whose
-     values evaluating its terms needs: the terms of the graph do not change
-     when it is split *)
+     values evaluating its terms needs: the graph gets no new term when it is
+     split *)
   let state_vars_of { classes } = state_vars_of_classes classes
 
   (** Queries the lsd and updates the graph. Iterates until the graph is
@@ -1446,6 +1538,24 @@ digraph mode_graph {
       )
     in
 
+    (* Drops the terms whose value is undetermined in a model. *)
+    let drop_undetermined model graph =
+      match undetermined_in model with
+      | None -> ()
+      | Some undetermined ->
+        Map.fold (fun rep set acc -> (rep, set) :: acc) graph []
+        |> List.iter (
+          fun (rep, set) ->
+            let kept = Set.filter (fun term -> undetermined term |> not) set in
+            if undetermined rep then (
+              Map.remove graph rep ;
+              match Set.choose_opt kept with
+              | Some rep' -> Map.replace graph rep' (Set.remove rep' kept)
+              | None -> ()
+            ) else Map.replace graph rep kept
+        )
+    in
+
     (* Loops as long as the graph is unstable in base. *)
     let rec loop () =
       match
@@ -1453,6 +1563,7 @@ digraph mode_graph {
       with
       | None -> ()
       | Some model ->
+        drop_undetermined model graph ;
         let eval = Domain.eval sys model in
         model_stabilize graph eval ;
         loop ()

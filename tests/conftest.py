@@ -276,6 +276,16 @@ unfinished_runs = []
 class LustreException(Exception): ...
 
 
+# In the warning Kind 2 gives when the solver returns a quantified formula as
+# the value of a term. The run goes on, so only the warning tells that the
+# solver failed to compute the value: a regression test that gives it fails,
+# for the problem to be noticed when it comes with a new version of a solver.
+quantified_value_warning = "gave a quantified formula as the value"
+
+
+class LustreQuantifiedValue(Exception): ...
+
+
 class LustreSchemaViolation(Exception):
     def __init__(self, problems):
         super().__init__()
@@ -530,6 +540,9 @@ class LustreItem(pytest.Item):
 
         self._check_return_code()
 
+        if quantified_value_warning.encode() in self.res.stdout:
+            raise LustreQuantifiedValue
+
         # Whatever the exit code, a run that exited on its own printed all its
         # output, which has to match the schema
         if jsonschema_available():
@@ -589,6 +602,15 @@ class LustreItem(pytest.Item):
                     " ".join(map(str, self._command())),
                     excinfo.value.output.decode("utf-8", errors="replace"),
                     excinfo.value.errors.decode("utf-8", errors="replace"),
+                ]
+            )
+
+        if isinstance(excinfo.value, LustreQuantifiedValue):
+            return "\n".join(
+                [
+                    "The solver gave a quantified formula as the value of a"
+                    " term (run with -v to see it)",
+                    " ".join(map(str, self._command())),
                 ]
             )
 

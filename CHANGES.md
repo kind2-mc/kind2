@@ -10,6 +10,9 @@ Changes:
 Breaking changes:
 - The files that Kind 2 generates (contracts, invariants, assumptions, and minimized programs) now have the extension `.luce` instead of `.lus`; for instance, `kind2_contract.luce`.
 
+Bug fixes:
+- The invariant generators no longer stop when the solver gives a quantified formula as the value of a variable, as cvc5 may do. They drop the candidates that depend on it, and Kind 2 warns that the solver did not compute the value.
+
 
 # Kind 2 v4.0.0
 
