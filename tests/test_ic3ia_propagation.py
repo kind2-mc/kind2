@@ -11,11 +11,7 @@ state is reachable in 8 steps and IC3IA answered unsat with a certificate
 that was not inductive (#1801).
 """
 
-import shutil
-
-import pytest
-
-from conftest import ic3ia_args, ic3ia_solver, run_kmoxi, query_answer
+from conftest import ic3ia_args, query_answer, requires_ic3ia_solver, run_kmoxi
 
 model = """(set-logic QF_BV)
 (define-system main
@@ -38,9 +34,7 @@ model = """(set-logic QF_BV)
 """
 
 
-@pytest.mark.skipif(
-    shutil.which(ic3ia_solver) is None, reason=f"{ic3ia_solver} is not installed"
-)
+@requires_ic3ia_solver
 def test_ic3ia_finds_the_reachable_state(tmp_path):
     path = tmp_path / "model.moxi"
     path.write_text(model)

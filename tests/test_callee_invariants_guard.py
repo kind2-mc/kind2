@@ -36,8 +36,8 @@ def test_false_property_not_proved(compositional):
         "--invgen_prune_trivial": "false",
         # The counterexample to "p" is 1000 steps long, so that BMC does not
         # find it before the unguarded invariant is lifted. Finding it takes
-        # a few seconds, more on slower machines.
-        "--timeout": "30",
+        # a few seconds, and over 30 on the machines of the CI.
+        "--timeout": "60",
     }
     arg_list = [arg for pair in args.items() for arg in pair]
     run = subprocess.run(

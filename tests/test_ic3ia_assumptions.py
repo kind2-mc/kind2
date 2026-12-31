@@ -15,7 +15,7 @@ import shutil
 
 import pytest
 
-from conftest import ic3ia_args, ic3ia_solver, run_kmoxi, query_answer
+from conftest import ic3ia_args, query_answer, requires_ic3ia_solver, run_kmoxi
 from test_ic3ia_propagation import model as reachable_model
 
 unreachable_model = """(set-logic QF_LIA)
@@ -36,9 +36,7 @@ unreachable_model = """(set-logic QF_LIA)
 """
 
 
-@pytest.mark.skipif(
-    shutil.which(ic3ia_solver) is None, reason=f"{ic3ia_solver} is not installed"
-)
+@requires_ic3ia_solver
 @pytest.mark.parametrize(
     "model, answer",
     [(reachable_model, "sat"), (unreachable_model, "unsat")],

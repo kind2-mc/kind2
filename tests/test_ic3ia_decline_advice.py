@@ -16,7 +16,13 @@ import shutil
 
 import pytest
 
-from conftest import common_args, ic3ia_args, kind2_bin, run_kind2
+from conftest import (
+    common_args,
+    ic3ia_args,
+    kind2_bin,
+    requires_mathsat,
+    run_kind2,
+)
 
 both = """
 function imported f (x: int) returns (z: int);
@@ -74,9 +80,6 @@ tel
 requires_z3 = pytest.mark.skipif(
     shutil.which("z3") is None, reason="z3 is not installed"
 )
-requires_mathsat = pytest.mark.skipif(
-    shutil.which("mathsat") is None, reason="mathsat is not installed"
-)
 
 
 def run(path, itp_solver):
@@ -130,9 +133,7 @@ def test_abstract_function_advice(tmp_path, model, advice):
     ), out
 
 
-@pytest.mark.skipif(
-    shutil.which("mathsat") is None, reason="mathsat is not installed"
-)
+@requires_mathsat
 def test_quantifier_advice(tmp_path):
     path = tmp_path / "model.luce"
     path.write_text(both)

@@ -84,12 +84,7 @@ regression_dir = Path("regression").absolute()
 # Regression tests that are skipped, relative to the regression tree, with
 # the reason. Each is a test that a released solver cannot run; remove it
 # once a release fixes the solver.
-skipped_tests = {
-    "falsifiable/msg_enc_commutative.luce": (
-        "Z3 5.1.0 crashes on it (https://github.com/Z3Prover/z3/issues/10969,"
-        " fixed upstream but not released yet)"
-    ),
-}
+skipped_tests = {}
 
 # Arguments that regression tests need on top of those of their directory,
 # relative to the regression tree. A concrete computation with a recursive
@@ -127,9 +122,13 @@ extra_files = [
 # They also pin the interpolating solver. IC3IA reaches arrays only through an
 # interpolating solver that can represent them: the ones driven by quantifier
 # elimination turn the engine off for such systems, so leaving the choice to
-# auto-detection would make these tests vacuous wherever MathSAT is missing.
-# They are skipped instead, which says so rather than reporting a run that
-# never finished.
+# auto-detection would make these tests vacuous wherever both MathSAT and
+# SMTInterpol are missing. They are skipped instead, which says so rather than
+# reporting a run that never finished.
+#
+# Either of the two solvers will do. The CI has SMTInterpol only, since MathSAT
+# cannot be downloaded there. Where MathSAT is installed, it is the one tested,
+# as it is the one Kind 2 prefers.
 #
 # These models are tiny and settle in milliseconds, so the allowance that lets
 # any other test exit 30 does not apply to them: with one engine and one solver
@@ -143,8 +142,38 @@ extra_files = [
 # answer is the outcome expected today.
 ic3ia_dir_name = "ic3ia"
 ic3ia_declined_dir_name = "declined"
-ic3ia_args = {"--enable": "IC3IA", "--smt_itp_solver": "MathSAT"}
-ic3ia_solver = "mathsat"
+
+
+def smtinterpol_available():
+    # Kind 2 runs SMTInterpol as `java -jar smtinterpol.jar`, with the JAR
+    # found on PATH (see `Flags.Smt.locate_solver`). It never runs an
+    # `smtinterpol` executable, so look for the JAR itself. A JAR is not
+    # executable, so `shutil.which` would not find it.
+    return shutil.which("java") is not None and any(
+        (Path(d) / "smtinterpol.jar").is_file()
+        for d in os.environ.get("PATH", "").split(os.pathsep)
+        if d
+    )
+
+
+mathsat_available = shutil.which("mathsat") is not None
+ic3ia_solver_available = mathsat_available or smtinterpol_available()
+ic3ia_solver_reason = "neither mathsat nor java with smtinterpol.jar is on PATH"
+ic3ia_args = {
+    "--enable": "IC3IA",
+    "--smt_itp_solver": "MathSAT" if mathsat_available else "SMTInterpol",
+}
+
+# Marks for the tests that need these solvers
+requires_ic3ia_solver = pytest.mark.skipif(
+    not ic3ia_solver_available, reason=ic3ia_solver_reason
+)
+requires_mathsat = pytest.mark.skipif(
+    not mathsat_available, reason="mathsat is not installed"
+)
+requires_smtinterpol = pytest.mark.skipif(
+    not smtinterpol_available(), reason="java or smtinterpol.jar is not on PATH"
+)
 
 # Tests under a directory with this name run the contract checker rather than
 # the verification engines, which is the only way to reach the realizability
@@ -529,8 +558,8 @@ class LustreItem(pytest.Item):
         if skip_reason is not None:
             pytest.skip(skip_reason)
 
-        if self._is_ic3ia() and shutil.which(ic3ia_solver) is None:
-            pytest.skip(f"{ic3ia_solver} is not installed")
+        if self._is_ic3ia() and not ic3ia_solver_available:
+            pytest.skip(ic3ia_solver_reason)
 
         started = time.monotonic()
         try:

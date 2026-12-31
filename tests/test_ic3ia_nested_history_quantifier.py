@@ -21,7 +21,14 @@ from pathlib import Path
 
 import pytest
 
-from conftest import common_args, ic3ia_args, ic3ia_solver, kind2_bin, run_timeout
+from conftest import (
+    common_args,
+    ic3ia_args,
+    kind2_bin,
+    requires_mathsat,
+    requires_smtinterpol,
+    run_timeout,
+)
 
 regression = Path(__file__).parent / "regression" / "success"
 
@@ -65,9 +72,7 @@ def no_failures(logs):
     return logs.get("error", []) == [] and logs.get("fatal", []) == []
 
 
-@pytest.mark.skipif(
-    shutil.which(ic3ia_solver) is None, reason=f"{ic3ia_solver} is not installed"
-)
+@requires_mathsat
 def test_mathsat_declines_the_nested_quantifier():
     answers, logs, out = run(nested, *ic3ia_with("MathSAT"))
     assert answers.get("P1") == "unknown", out
@@ -89,13 +94,17 @@ def test_quantifier_solvers_prove_the_nested_quantifier(itp_solver, binary):
     assert no_failures(logs), out
 
 
-@pytest.mark.skipif(
-    shutil.which(ic3ia_solver) is None, reason=f"{ic3ia_solver} is not installed"
+@pytest.mark.parametrize(
+    "itp_solver",
+    [
+        pytest.param("MathSAT", marks=requires_mathsat),
+        pytest.param("SMTInterpol", marks=requires_smtinterpol),
+    ],
 )
-def test_default_engines_agree_next_to_a_top_level_quantifier():
-    # The interpolating solver of the issue, pinned so that the test does not
-    # depend on which one the detection picks
-    answers, logs, out = run(nested_and_top_level, "--smt_itp_solver", "MathSAT")
+def test_default_engines_agree_next_to_a_top_level_quantifier(itp_solver):
+    # The interpolating solver of the issue is MathSAT. Pinned so that the test
+    # does not depend on which one the detection picks
+    answers, logs, out = run(nested_and_top_level, "--smt_itp_solver", itp_solver)
     assert answers.get("P1") == "valid", out
     assert answers.get("P2") == "valid", out
     assert no_failures(logs), out

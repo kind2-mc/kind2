@@ -10,37 +10,16 @@ settles without refining is still proved.
 """
 
 import json
-import os
-import shutil
-from pathlib import Path
 
-import pytest
-
-from conftest import common_args, ic3ia_args, kind2_bin, run_kind2
+from conftest import (
+    common_args,
+    ic3ia_args,
+    kind2_bin,
+    requires_smtinterpol,
+    run_kind2,
+)
 
 itp_solver = "SMTInterpol"
-
-# Kind 2 runs SMTInterpol as `java -jar smtinterpol.jar`, with the JAR found
-# on PATH (see `Flags.Smt.locate_solver`). It never runs an `smtinterpol`
-# executable, so look for the JAR itself. A JAR is not executable, so
-# `shutil.which` would not find it.
-smtinterpol_jar = "smtinterpol.jar"
-
-
-def on_path(name):
-    return any(
-        (Path(d) / name).is_file()
-        for d in os.environ.get("PATH", "").split(os.pathsep)
-        if d
-    )
-
-
-smtinterpol_available = shutil.which("java") is not None and on_path(
-    smtinterpol_jar
-)
-requires_smtinterpol = pytest.mark.skipif(
-    not smtinterpol_available, reason=f"java or {smtinterpol_jar} is not on PATH"
-)
 
 # The quantified variable is used, so the quantifier reaches the interpolation
 # query

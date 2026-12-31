@@ -40,10 +40,10 @@ env:
   # length of the `shard` matrix list in the `benchmark` job below.
   SHARD_COUNT: "8"
   OCAML_VERSION: 5.5.1
-  # SMT solvers used by the benchmark run (Z3 as solver, MathSAT for
+  # SMT solvers used by the benchmark run (Z3 as solver, SMTInterpol for
   # interpolation). Bumping either version invalidates the solver cache.
-  Z3_VERSION: "5.1.0"
-  MATHSAT_VERSION: "5.6.17"
+  Z3_VERSION: "5.5.0"
+  SMTINTERPOL_VERSION: "2.5-1388-ga5a4ab0c"
 
 jobs:
   build:
@@ -82,8 +82,12 @@ jobs:
           name: kind2-${{ matrix.side }}
           path: bin/kind2
 
-  # Download Z3 and MathSAT once and cache them, so the many benchmark shards
-  # (and future runs) restore the binaries instead of re-downloading them.
+  # Make sure that Z3 and SMTInterpol are cached, so the many benchmark shards
+  # restore them instead of downloading them.
+  #
+  # The cache is the one of the linux-x86_64 job in kind2-ci.yml: the key and
+  # the path must be the same as there. That workflow also runs on main, and
+  # pull requests can use the caches of main, but not those of each other.
   solvers:
     if: ${{ !contains(github.event.pull_request.body, '%notest') }}
     name: solvers
@@ -93,21 +97,19 @@ jobs:
         id: cache
         uses: actions/cache@v6
         with:
-          path: ~/solver-bin
-          key: smt-solvers-z3-${{ env.Z3_VERSION }}-mathsat-${{ env.MATHSAT_VERSION }}
+          path: solver-bin
+          key: smt-solvers-linux-x86_64-z3-${{ env.Z3_VERSION }}-smtinterpol-${{ env.SMTINTERPOL_VERSION }}
 
       - name: Download SMT solvers (on cache miss)
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          mkdir -p ~/solver-bin
-          Z3_ZIP_NAME=z3-${Z3_VERSION}-x64-glibc-2.39
-          wget -q https://github.com/Z3Prover/z3/releases/download/z3-${Z3_VERSION}/$Z3_ZIP_NAME.zip
+          mkdir -p solver-bin
+          Z3_ZIP_NAME=z3-${Z3_VERSION}-x64-glibc-2.43
+          wget -q --retry-on-http-error=429,503 --waitretry=30 https://github.com/Z3Prover/z3/releases/download/z3-${Z3_VERSION}/$Z3_ZIP_NAME.zip
           unzip -q $Z3_ZIP_NAME.zip
-          cp $Z3_ZIP_NAME/bin/z3 ~/solver-bin/
-          MATHSAT_DIR=mathsat-${MATHSAT_VERSION}-linux-x86_64
-          wget -q https://mathsat.fbk.eu/release/$MATHSAT_DIR.tar.gz
-          tar xzf $MATHSAT_DIR.tar.gz
-          cp $MATHSAT_DIR/bin/mathsat ~/solver-bin/
+          cp $Z3_ZIP_NAME/bin/z3 solver-bin/
+          wget -q --retry-on-http-error=429,503 --waitretry=30 -O solver-bin/smtinterpol.jar \
+            "https://repo1.maven.org/maven2/de/uni-freiburg/informatik/ultimate/smtinterpol/${SMTINTERPOL_VERSION}/smtinterpol-${SMTINTERPOL_VERSION}.jar"
 
   benchmark:
     name: benchmark (${{ matrix.side }} ${{ matrix.shard }})
@@ -142,18 +144,25 @@ jobs:
       - name: Make Kind 2 executable
         run: chmod +x kind2-bin/kind2
 
+      - name: Set up Java (for SMTInterpol)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
       - name: Restore SMT solvers (from cache)
         uses: actions/cache/restore@v6
         with:
-          path: ~/solver-bin
-          key: smt-solvers-z3-${{ env.Z3_VERSION }}-mathsat-${{ env.MATHSAT_VERSION }}
+          path: solver-bin
+          key: smt-solvers-linux-x86_64-z3-${{ env.Z3_VERSION }}-smtinterpol-${{ env.SMTINTERPOL_VERSION }}
           fail-on-cache-miss: true
 
       - name: Install SMT solvers
         run: |
-          sudo cp ~/solver-bin/z3 ~/solver-bin/mathsat /usr/bin/
+          # Kind 2 looks for the JAR of SMTInterpol on PATH too
+          sudo cp solver-bin/z3 solver-bin/smtinterpol.jar /usr/bin/
           z3 --version
-          mathsat -version | head -1
+          echo '(get-info :version)' | java -jar /usr/bin/smtinterpol.jar
 
       - name: Checkout benchmarks
         uses: actions/checkout@v6
@@ -168,10 +177,9 @@ jobs:
       - name: Run benchmarks (${{ matrix.side }}, shard ${{ matrix.shard }})
         env:
           SHARD_INDEX: ${{ matrix.shard }}
-          # Default options: Z3 as the SMT solver, MathSAT as the interpolating
-          # solver (auto-detected). MathSAT produces proper interpolants, so
-          # IC3IA never takes Z3's qe2 QE-interpolation path, avoiding the
-          # malformed output (non-linear terms / fresh constants) it can emit.
+          # Default options: Z3 as the SMT solver, SMTInterpol as the interpolating
+          # solver of IC3IA. Kind 2 detects SMTInterpol, and prefers it over
+          # interpolation by quantifier elimination with Z3 (Z3qe).
         run: |
           bash scripts/benchmarks/run-benchmarks.sh \
             "$PWD/kind2-bin/kind2" \
