@@ -11,13 +11,16 @@ answers of the refinement.
 """
 
 import json
-import shutil
 import subprocess
 from pathlib import Path
 
-import pytest
-
-from conftest import common_args, ic3ia_args, ic3ia_solver, kind2_bin, run_timeout
+from conftest import (
+    common_args,
+    ic3ia_args,
+    kind2_bin,
+    requires_ic3ia_solver,
+    run_timeout,
+)
 
 model = (
     Path(__file__).parent
@@ -30,9 +33,7 @@ model = (
 )
 
 
-@pytest.mark.skipif(
-    shutil.which(ic3ia_solver) is None, reason=f"{ic3ia_solver} is not installed"
-)
+@requires_ic3ia_solver
 def test_ic3ia_answers_in_refinement():
     args = (
         common_args

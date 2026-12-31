@@ -20,7 +20,13 @@ from pathlib import Path
 
 import pytest
 
-from conftest import common_args, ic3ia_args, ic3ia_solver, kind2_bin, run_timeout
+from conftest import (
+    common_args,
+    ic3ia_args,
+    kind2_bin,
+    requires_mathsat,
+    run_timeout,
+)
 
 # A property whose proof needs the predicate `y > 0`, which only an
 # interpolant gives
@@ -76,9 +82,7 @@ def no_failures(logs):
     return logs.get("error", []) == [] and logs.get("fatal", []) == []
 
 
-@pytest.mark.skipif(
-    shutil.which(ic3ia_solver) is None, reason=f"{ic3ia_solver} is not installed"
-)
+@requires_mathsat
 def test_mathsat_declines_the_refinement():
     answers, logs, out = run(needs_refinement, *ic3ia_with("MathSAT"))
     assert answers.get("p") == "unknown", out
@@ -89,9 +93,7 @@ def test_mathsat_declines_the_refinement():
     ), out
 
 
-@pytest.mark.skipif(
-    shutil.which(ic3ia_solver) is None, reason=f"{ic3ia_solver} is not installed"
-)
+@requires_mathsat
 def test_mathsat_proves_without_refinement(tmp_path):
     path = tmp_path / "model.luce"
     path.write_text(needs_none)
@@ -111,9 +113,7 @@ def test_quantifier_solvers_prove(itp_solver, binary):
     assert no_failures(logs), out
 
 
-@pytest.mark.skipif(
-    shutil.which(ic3ia_solver) is None, reason=f"{ic3ia_solver} is not installed"
-)
+@requires_mathsat
 def test_mathsat_refused_as_main_solver():
     answers, logs, out = run(
         needs_refinement,

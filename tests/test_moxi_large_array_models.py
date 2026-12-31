@@ -21,7 +21,7 @@ import time
 
 import pytest
 
-from conftest import run_kmoxi_process, query_answer
+from conftest import query_answer, requires_mathsat, run_kmoxi_process
 
 sort = "(Array (_ BitVec 17) (_ BitVec 8))"
 
@@ -64,8 +64,17 @@ def run(tmp_path, model, *args):
     return res
 
 
-@pytest.mark.parametrize("engines", [["BMC"], ["IC3QE"], ["IC3IA"], []],
-                         ids=["bmc", "ic3qe", "ic3ia", "default"])
+# MathSAT is the only interpolating solver that Kind 2 can use for an array of
+# machine integers
+@pytest.mark.parametrize(
+    "engines",
+    [
+        pytest.param(["BMC"], id="bmc"),
+        pytest.param(["IC3QE"], id="ic3qe"),
+        pytest.param(["IC3IA"], id="ic3ia", marks=requires_mathsat),
+        pytest.param([], id="default"),
+    ],
+)
 def test_state_array(tmp_path, engines):
     res = run(tmp_path, state, *[a for e in engines for a in ("--enable", e)])
     out = res.stdout

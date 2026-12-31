@@ -46,7 +46,7 @@ env:
   BENCH_TIMEOUT: "120"
   OCAML_VERSION: 5.5.1
   Z3_VERSION: "5.1.0"
-  MATHSAT_VERSION: "5.6.17"
+  SMTINTERPOL_VERSION: "2.5-1388-ga5a4ab0c"
 
 jobs:
   build:
@@ -209,12 +209,18 @@ jobs:
         run: |
           ./kind2-bin/kind2 --version
 
+      - name: Set up Java (for SMTInterpol)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
       - name: Cache SMT solvers
         id: cache
         uses: actions/cache@v6
         with:
           path: ~/solver-bin
-          key: smt-solvers-${{ matrix.platform }}-z3-${{ env.Z3_VERSION }}-mathsat-${{ env.MATHSAT_VERSION }}
+          key: smt-solvers-${{ matrix.platform }}-z3-${{ env.Z3_VERSION }}-smtinterpol-${{ env.SMTINTERPOL_VERSION }}
 
       - name: Download SMT solvers (on cache miss)
         if: steps.cache.outputs.cache-hit != 'true'
@@ -222,45 +228,33 @@ jobs:
           set -euo pipefail
           mkdir -p ~/solver-bin
           case "${{ matrix.platform }}" in
-            linux-x86_64) Z3_DIR=z3-${Z3_VERSION}-x64-glibc-2.39   ; MS_DIR=mathsat-${MATHSAT_VERSION}-linux-x86_64  ;;
-            linux-arm64)  Z3_DIR=z3-${Z3_VERSION}-arm64-glibc-2.38 ; MS_DIR=mathsat-${MATHSAT_VERSION}-linux-aarch64 ;;
-            macos-x86_64) Z3_DIR=z3-${Z3_VERSION}-x64-osx-13.3     ; MS_DIR=mathsat-${MATHSAT_VERSION}-macos         ;;
-            macos-arm64)  Z3_DIR=z3-${Z3_VERSION}-arm64-osx-13.3   ; MS_DIR=mathsat-${MATHSAT_VERSION}-macos         ;;
+            linux-x86_64) Z3_DIR=z3-${Z3_VERSION}-x64-glibc-2.39 ;;
+            linux-arm64)  Z3_DIR=z3-${Z3_VERSION}-arm64-glibc-2.38 ;;
+            macos-x86_64) Z3_DIR=z3-${Z3_VERSION}-x64-osx-13.3 ;;
+            macos-arm64)  Z3_DIR=z3-${Z3_VERSION}-arm64-osx-13.3 ;;
           esac
-          curl -sSL -o z3.zip "https://github.com/Z3Prover/z3/releases/download/z3-${Z3_VERSION}/${Z3_DIR}.zip"
+          curl -fsSL -o z3.zip "https://github.com/Z3Prover/z3/releases/download/z3-${Z3_VERSION}/${Z3_DIR}.zip"
           unzip -q z3.zip
           cp "$Z3_DIR/bin/z3" ~/solver-bin/
-          curl -sSL -o mathsat.tar.gz "https://mathsat.fbk.eu/release/${MS_DIR}.tar.gz"
-          tar xzf mathsat.tar.gz
-          cp "$MS_DIR/bin/mathsat" ~/solver-bin/
+          curl -fsSL -o ~/solver-bin/smtinterpol.jar \
+            "https://repo1.maven.org/maven2/de/uni-freiburg/informatik/ultimate/smtinterpol/${SMTINTERPOL_VERSION}/smtinterpol-${SMTINTERPOL_VERSION}.jar"
 
       - name: Check both solvers are in the cache
         run: |
           set -euo pipefail
-          ls -l ~/solver-bin/z3 ~/solver-bin/mathsat
+          ls -l ~/solver-bin/z3 ~/solver-bin/smtinterpol.jar
 
-      # The macOS build of MathSAT is universal (x86_64 and arm64), so it runs
-      # on both of the macOS runners, but it loads GMP from the MacPorts path
-      # it was linked against and the runners carry Homebrew. Put the library
-      # where it looks for it.
-      - name: Give MathSAT the GMP it links against (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          brew install gmp
-          sudo mkdir -p /opt/local/lib
-          sudo ln -sf "$(brew --prefix gmp)/lib/libgmp.10.dylib" /opt/local/lib/libgmp.10.dylib
-
-      # Both solvers must work: Kind 2 interpolates with MathSAT, and falling
+      # Both solvers must work: Kind 2 interpolates with SMTInterpol, and falling
       # back to Z3 for it would compare a different search from the other
       # platforms'. Fail here rather than run for hours and report that.
       - name: Install SMT solvers
         run: |
           set -euo pipefail
-          chmod +x ~/solver-bin/*
-          sudo cp ~/solver-bin/z3 ~/solver-bin/mathsat /usr/local/bin/
+          chmod +x ~/solver-bin/z3
+          # Kind 2 looks for the JAR of SMTInterpol on PATH too
+          sudo cp ~/solver-bin/z3 ~/solver-bin/smtinterpol.jar /usr/local/bin/
           z3 --version
-          mathsat -version | head -1
+          echo '(get-info :version)' | java -jar /usr/local/bin/smtinterpol.jar
 
       - name: Checkout benchmarks
         uses: actions/checkout@v6
@@ -323,12 +317,18 @@ jobs:
         shell: bash
         run: ./kind2-bin/kind2.exe --version
 
+      - name: Set up Java (for SMTInterpol)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
       - name: Cache SMT solvers
         id: cache
         uses: actions/cache@v6
         with:
           path: ~/solver-bin
-          key: smt-solvers-windows-v2-z3-${{ env.Z3_VERSION }}-mathsat-${{ env.MATHSAT_VERSION }}
+          key: smt-solvers-windows-v2-z3-${{ env.Z3_VERSION }}-smtinterpol-${{ env.SMTINTERPOL_VERSION }}
 
       - name: Download SMT solvers (on cache miss)
         if: steps.cache.outputs.cache-hit != 'true'
@@ -336,26 +336,23 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ~/solver-bin
-          curl -sSL -o z3.zip "https://github.com/Z3Prover/z3/releases/download/z3-${Z3_VERSION}/z3-${Z3_VERSION}-x64-win.zip"
+          curl -fsSL -o z3.zip "https://github.com/Z3Prover/z3/releases/download/z3-${Z3_VERSION}/z3-${Z3_VERSION}-x64-win.zip"
           unzip -q z3.zip
-          curl -sSL -o mathsat.zip "https://mathsat.fbk.eu/release/mathsat-${MATHSAT_VERSION}-win64.zip"
-          unzip -q mathsat.zip
-          # The executables are not the solvers here: mathsat.exe is a 9kB
-          # launcher for mathsat.dll, which in turn wants gmp.dll. Take every
-          # executable and library of both, and let the loader find them beside
-          # the caller.
+          # Take every executable and library, and let the loader find them
+          # beside the caller.
           cp "z3-${Z3_VERSION}-x64-win/bin/"*.exe "z3-${Z3_VERSION}-x64-win/bin/"*.dll ~/solver-bin/ 2>/dev/null || true
-          cp "mathsat-${MATHSAT_VERSION}-win64/bin/"*.exe "mathsat-${MATHSAT_VERSION}-win64/bin/"*.dll ~/solver-bin/
+          curl -fsSL -o ~/solver-bin/smtinterpol.jar \
+            "https://repo1.maven.org/maven2/de/uni-freiburg/informatik/ultimate/smtinterpol/${SMTINTERPOL_VERSION}/smtinterpol-${SMTINTERPOL_VERSION}.jar"
           ls -l ~/solver-bin/
 
       - name: Install SMT solvers
         shell: bash
         run: |
           set -euo pipefail
-          ls -l ~/solver-bin/z3.exe ~/solver-bin/mathsat.exe
+          ls -l ~/solver-bin/z3.exe ~/solver-bin/smtinterpol.jar
           cygpath -w "$HOME/solver-bin" >> "$GITHUB_PATH"
           "$HOME/solver-bin/z3.exe" --version
-          "$HOME/solver-bin/mathsat.exe" -version | head -1
+          echo '(get-info :version)' | java -jar "$(cygpath -w "$HOME/solver-bin/smtinterpol.jar")"
 
       # The harness is a bash script that wants GNU tools. Windows ships a
       # timeout.exe and a find.exe of its own that do something else entirely,
