@@ -749,6 +749,13 @@ module Make (Graph : GraphSig) : Out = struct
         "Invariant generation stops: a model of the system has arrays of \
          more than %d elements, too many to read" SMTSolver.max_array_elements ;
       quit ()
+    (* Whether the candidates hold in the base case is unknown *)
+    | SMTSolver.Unknown ->
+      if not (EngineDomains.is_terminating ()) then
+        KEvent.log L_warn
+          "%s Invariant generation stops: the solver cannot tell whether some \
+           candidates hold" (pref_s two_state) ;
+      quit ()
     (* [quit] itself unwinds with [Exit], e.g. when there is no
        candidate to run on: normal termination, not an error *)
     | Exit -> quit ()

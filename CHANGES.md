@@ -12,6 +12,7 @@ Breaking changes:
 
 Bug fixes:
 - The invariant generators no longer stop when the solver gives a quantified formula as the value of a variable, as cvc5 may do. They drop the candidates that depend on it, and Kind 2 warns that the solver did not compute the value.
+- The invariant generators no longer stop with an exception when the solver answers unknown. They drop the candidates that its tentative model falsifies, if any, and otherwise stop with a warning.
 
 
 # Kind 2 v4.0.0

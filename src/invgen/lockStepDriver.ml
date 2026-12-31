@@ -82,6 +82,24 @@ let term_of_actlit actlit = Term.mk_uf actlit []
 
 
 
+(* The values of some candidates when the solver answered unknown to a query
+that asks whether one of them is falsifiable. Returns [None] if they tell
+nothing: none of the candidates is false, or the solver gives no values.
+
+A solver usually has a tentative model then, which is not known to satisfy the
+formulas it could not decide, quantified ones in general. The candidates that
+are false in it can be given up: at worst, an invariant is missed. That the
+others are true in it proves nothing. *)
+let tentative_values solver candidates =
+  match Smt.get_term_values solver candidates with
+  | values when List.exists (fun (_, v) -> v == Term.t_false) values ->
+    Some values
+  | _ -> None
+  | exception Failure _ -> None
+
+
+
+
 (* |===| Base checker.
 
 The base checker is used to check whether some candidate invariants hold [k]
@@ -228,7 +246,12 @@ let restrict_to ?vars instances =
          StateVar.StateVarSet.mem (Var.state_var_of_state_var_instance v) vars)
       instances
 
-(** Queries base, returns an option of the model. *)
+(** Queries base, returns an option of the model.
+
+If the solver cannot tell whether the candidates hold, the model is a tentative
+one that falsifies some of them, see [tentative_values]. Raises [Smt.Unknown] if
+there is none: the candidates must not be taken for invariants of the base
+case. *)
 let query_base ?vars in_sys base_checker candidates =
   (* Restarting solver if necessary. *)
   conditional_base_solver_reset in_sys base_checker ;
@@ -252,30 +275,39 @@ let query_base ?vars in_sys base_checker candidates =
     actlit ; Term.mk_and candidates |> Term.mk_not |> Term.bump_state k
   ] |> Smt.assert_term solver ;
 
-  let res =
-    Smt.check_sat_assuming solver (
-      (* If sat, get model and return that. *)
-      fun solver ->
+  let get_model solver =
+    let minus_k = Numeral.(~- k) in
+    (* Variables we want to know the value of. *)
+    ( if Numeral.(equal k zero)
+      then TransSys.vars_of_bounds sys k k
+      else TransSys.vars_of_bounds sys (Numeral.pred k) k
+    )
+    |> restrict_to ?vars
+    (* Getting their value. *)
+    |> SMTSolver.get_var_values
+      ~array_limit:(`Raise SMTSolver.max_array_elements) solver
+      (TransSys.get_state_var_bounds sys)
+    (* Bumping to -k. *)
+    |> Model.bump_var minus_k
+    (* Making an option out of it. *)
+    |> (fun model -> Some model)
+  in
 
-        let minus_k = Numeral.(~- k) in
-        (* Variables we want to know the value of. *)
-        ( if Numeral.(equal k zero)
-          then TransSys.vars_of_bounds sys k k
-          else TransSys.vars_of_bounds sys (Numeral.pred k) k
-        )
-        |> restrict_to ?vars
-        (* Getting their value. *)
-        |> SMTSolver.get_var_values
-          ~array_limit:(`Raise SMTSolver.max_array_elements) solver
-          (TransSys.get_state_var_bounds sys)
-        (* Bumping to -k. *)
-        |> Model.bump_var minus_k 
-        (* Making an option out of it. *)
-        |> (fun model -> Some model)
-    ) (
+  let res =
+    Smt.check_sat_assuming solver
+      ~if_unknown:(
+        fun solver ->
+          match
+            List.map (Term.bump_state k) candidates |> tentative_values solver
+          with
+          | Some _ -> get_model solver
+          | None -> raise Smt.Unknown
+      )
+      (* If sat, get model and return that. *)
+      get_model
       (* If unsat then no model. *)
-      fun _ -> None
-    ) [ init_actlit ; actlit ]
+      (fun _ -> None)
+      [ init_actlit ; actlit ]
   in
 
   (* Deactivating actlit. *)
@@ -369,7 +401,8 @@ pair representative / eq class member meaning that if the candidate is indeed
 invariant, we can drop the class member from the equivalence class.
 
 Returns the elements of [candidates] for which the first element of the pair
-(the term) is an invariant. *)
+(the term) is an invariant. There is none if the solver cannot tell and gives no
+reason to discard only some of them. *)
 let query_step two_state in_sys step_checker candidates =
   (* Format.printf "query_step (%d)@.@." (List.length candidates) ; *)
 
@@ -414,21 +447,28 @@ let query_step two_state in_sys step_checker candidates =
     the candidates that were **not** falsified, at 0, with their info. *)
     let unfalsified_opt =
       let minus_k = Num.(~- k) in
-      Smt.check_sat_assuming_and_get_term_values solver (
-        (* If sat, get values and remove falsified candidates. *)
-        fun _ term_values -> Some (
-          term_values |> List.fold_left (fun acc ->
-            function
-            | (cand, b_val) when b_val = Term.t_true ->
-              let candidate = Term.bump_state minus_k cand in
-              (candidate, List.assq candidate candidates) :: acc
-            | _ -> acc
-          ) []
+      (* Remove falsified candidates. *)
+      let unfalsified term_values =
+        term_values |> List.fold_left (fun acc ->
+          function
+          | (cand, b_val) when b_val = Term.t_true ->
+            let candidate = Term.bump_state minus_k cand in
+            (candidate, List.assq candidate candidates) :: acc
+          | _ -> acc
+        ) []
+      in
+      Smt.check_sat_assuming solver
+        ~if_unknown:(
+          fun solver ->
+            match tentative_values solver cands with
+            | Some term_values -> Some (unfalsified term_values)
+            | None -> Some []
         )
-      ) (
+        (* If sat, get values. *)
+        (fun solver -> Some (Smt.get_term_values solver cands |> unfalsified))
         (* If unsat. *)
-        fun _ -> None
-      ) [ actlit ] cands
+        (fun _ -> None)
+        [ actlit ]
     in
     (* Format.printf "done@.@." ; *)
 
@@ -609,7 +649,8 @@ let pruning_add_invariants t ts invs =
   )
 
 
-(** Separates the trivial invariants from a list of candidates. *)
+(** Separates the trivial invariants from a list of candidates. Those the solver
+cannot tell are trivial are not. *)
 let query_pruning in_sys pruning_checker =
 
   let { solver } = pruning_checker in
@@ -644,20 +685,27 @@ let query_pruning in_sys pruning_checker =
     the candidates that were **not** falsified, at 0, with their info. *)
     let unfalsified_opt =
       let minus_k = Num.(~- k) in
-      Smt.check_sat_assuming_and_get_term_values solver (
-        fun _ term_values -> Some (
-          term_values |> List.fold_left (
-            fun (non_triv, rest) (cand, b_val) ->
-              if b_val = Term.t_true then
-                non_triv, (Term.bump_state minus_k cand) :: rest
-              else
-                (Term.bump_state minus_k cand) :: non_triv, rest
-          ) ([], [])
+      let partition term_values =
+        term_values |> List.fold_left (
+          fun (non_triv, rest) (cand, b_val) ->
+            if b_val = Term.t_true then
+              non_triv, (Term.bump_state minus_k cand) :: rest
+            else
+              (Term.bump_state minus_k cand) :: non_triv, rest
+        ) ([], [])
+      in
+      Smt.check_sat_assuming solver
+        ~if_unknown:(
+          fun solver ->
+            match tentative_values solver cands with
+            | Some term_values -> Some (partition term_values)
+            | None -> Some (candidates, [])
         )
-      ) (
+        (* If sat, get values. *)
+        (fun solver -> Some (Smt.get_term_values solver cands |> partition))
         (* If unsat. *)
-        fun _ -> None
-      ) [ actlit ] cands
+        (fun _ -> None)
+        [ actlit ]
     in
 
     (* Deactivate actlit. *)
