@@ -105,7 +105,7 @@ jobs:
           macos-arm64)    Z3_DIR=z3-${Z3_VERSION}-arm64-osx-13.3 ;;
           windows-x86_64) Z3_DIR=z3-${Z3_VERSION}-x64-win ;;
         esac
-        curl -fsSL -o z3.zip "https://github.com/Z3Prover/z3/releases/download/z3-${Z3_VERSION}/${Z3_DIR}.zip"
+        curl -fsSL --retry 8 -o z3.zip "https://github.com/Z3Prover/z3/releases/download/z3-${Z3_VERSION}/${Z3_DIR}.zip"
         unzip -q z3.zip
         if [[ "${{ runner.os }}" == "Windows" ]]; then
           # The Windows build loads its libraries from beside the
@@ -114,7 +114,7 @@ jobs:
         else
           cp "$Z3_DIR/bin/z3" solver-bin/
         fi
-        curl -fsSL -o solver-bin/smtinterpol.jar \
+        curl -fsSL --retry 8 -o solver-bin/smtinterpol.jar \
           "https://repo1.maven.org/maven2/de/uni-freiburg/informatik/ultimate/smtinterpol/${SMTINTERPOL_VERSION}/smtinterpol-${SMTINTERPOL_VERSION}.jar"
 
     - name: Install SMT solvers
