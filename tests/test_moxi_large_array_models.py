@@ -17,11 +17,12 @@ element would be slow rather than too large for memory.
 """
 
 import re
+import shutil
 import time
 
 import pytest
 
-from conftest import run_kmoxi_process, query_answer
+from conftest import mathsat_available, query_answer, run_kmoxi_process
 
 sort = "(Array (_ BitVec 17) (_ BitVec 8))"
 
@@ -64,10 +65,29 @@ def run(tmp_path, model, *args):
     return res
 
 
-@pytest.mark.parametrize("engines", [["BMC"], ["IC3QE"], ["IC3IA"], []],
-                         ids=["bmc", "ic3qe", "ic3ia", "default"])
-def test_state_array(tmp_path, engines):
-    res = run(tmp_path, state, *[a for e in engines for a in ("--enable", e)])
+# MathSAT and Bitwuzla are the interpolating solvers that Kind 2 can use for an
+# array of machine integers. Pinned, as the detection may pick another one.
+ic3ia = [
+    "--enable", "IC3IA",
+    "--smt_itp_solver", "MathSAT" if mathsat_available else "Bitwuzla",
+]
+requires_array_interpolation = pytest.mark.skipif(
+    not mathsat_available and shutil.which("bitwuzla") is None,
+    reason="neither mathsat nor bitwuzla is installed",
+)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        pytest.param(["--enable", "BMC"], id="bmc"),
+        pytest.param(["--enable", "IC3QE"], id="ic3qe"),
+        pytest.param(ic3ia, id="ic3ia", marks=requires_array_interpolation),
+        pytest.param([], id="default"),
+    ],
+)
+def test_state_array(tmp_path, args):
+    res = run(tmp_path, state, *args)
     out = res.stdout
     assert query_answer(out) == "sat", out + res.stderr
     # The value of the array, whole: a constant array, possibly with stores,
