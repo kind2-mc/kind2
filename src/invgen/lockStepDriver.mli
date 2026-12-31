@@ -46,6 +46,11 @@ val kill_base : base -> unit
 (** Creates a base checker for some system at some depth. *)
 val mk_base_checker : 'a InputSystem.t -> TransSys.t -> Numeral.t -> base
 
+(** The terms that hold in the initial states of a system, among some terms
+over one state, at offset zero. Leaves out those the solver cannot tell. *)
+val hold_initially :
+  'a InputSystem.t -> TransSys.t -> Term.t list -> Term.t list
+
 (** Adds some invariants to a base checker.
 Second argument is the one-state invariants, third is the two-state ones. *)
 val base_add_invariants : base -> bool -> Term.t list -> unit

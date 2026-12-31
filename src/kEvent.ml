@@ -2351,8 +2351,11 @@ let update_trans_sys_sub input_sys analysis trans_sys events =
     (* Invariant discovered *)
     | (m, Invariant (s, t, cert, two_state)) :: tl -> 
 
-      (* Property status if received invariant is a property *)
+      (* Property status if received invariant is a property. A two-state
+         invariant says nothing about the initial state, even if it only
+         mentions one state: it does not prove the property. *)
       let tl' =
+        if two_state then tl else
         TransSys.props_list_of_bound trans_sys Numeral.zero
         |> List.fold_left (
           fun accum (p, t') -> 

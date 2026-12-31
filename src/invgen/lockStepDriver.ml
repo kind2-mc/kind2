@@ -195,6 +195,24 @@ let mk_base_checker in_sys sys k =
   let solver, init_actlit = mk_base_checker_solver in_sys sys k in
   { solver ; sys ; init_actlit ; k }
 
+(** The terms that hold in the initial states, among some one-state ones. *)
+let hold_initially in_sys sys terms =
+  let solver, init_actlit = mk_base_checker_solver in_sys sys Num.zero in
+  Fun.protect ~finally:(fun () -> Smt.delete_instance solver) (
+    fun () ->
+      terms |> List.filter (
+        fun term ->
+          Smt.push solver ;
+          Term.mk_not term |> Smt.assert_term solver ;
+          let holds =
+            try not (Smt.check_sat_assuming_tf solver [ init_actlit ])
+            with Smt.Unknown -> false
+          in
+          Smt.pop solver ;
+          holds
+      )
+  )
+
 (** Resets the solver in a base checker if needed. *)
 let conditional_base_solver_reset in_sys (
   { solver ; sys ; k } as base_checker

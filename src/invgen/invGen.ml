@@ -267,7 +267,22 @@ module Make (Graph : GraphSig) : Out = struct
     ) (0, [])
 
 
-  (** Communicates some invariants and adds them to the trans sys. *)
+  (** The invariants that prove a property of [sys], among some invariants.
+
+  The two-state version does not check the initial state, so this is done here.
+  The terms returned are one-state invariants. *)
+  let proved_properties two_state in_sys sys invs =
+    let props =
+      Sys.props_list_of_bound sys Num.zero |> List.map snd |> Set.of_list
+    in
+    match List.filter (fun inv -> Set.mem inv props) invs with
+    | [] -> []
+    | invs when two_state -> Lsd.hold_initially in_sys sys invs
+    | invs -> invs
+
+
+  (** Communicates some invariants and adds them to the trans sys. The trivial
+  ones are left out, except for those that prove a property. *)
   let communicate_and_add
     two_state in_sys top_sys sys_map sys k blah non_trivial trivial
   =
@@ -326,8 +341,22 @@ module Make (Graph : GraphSig) : Out = struct
     let cert =
       Numeral.to_int k + 1, Term.mk_and (non_trivial @ trivial)
     in
-    List.map (fun i -> i, cert) non_trivial
-    |> communicate_invariants top_sys sys_map two_state sys
+    (* The rest of the framework learns that a property holds when it is
+       communicated as a one-state invariant. It is not redundant then, even
+       if it is trivial. *)
+    let properties =
+      proved_properties two_state in_sys sys (non_trivial @ trivial)
+    in
+    let others =
+      List.filter (fun inv -> not (List.memq inv properties)) non_trivial
+    in
+    let communicate two_state invs =
+      List.map (fun i -> i, cert) invs
+      |> communicate_invariants top_sys sys_map two_state sys
+    in
+    let cnt, invs = communicate false properties in
+    let cnt', invs' = communicate two_state others in
+    cnt + cnt', invs @ invs'
 
 
   (** Receives messages from the rest of the framework.
