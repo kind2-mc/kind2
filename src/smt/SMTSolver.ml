@@ -609,11 +609,33 @@ let prof_check_sat_assuming s exprs =
   Stat.record_time Stat.smt_check_sat_time;
   res
 
+(* Whether the warning of [check_values] was given: once is enough *)
+let quantified_value_reported = Atomic.make false
+
+(* Warn if a value is a quantified formula. A solver may give one, instead of
+   true or false, for a term whose value it did not decide.
+
+   Kind 2 goes on without the value, so nothing else would tell that the
+   solver failed to compute it. This is where all the values are read. *)
+let check_values s values =
+  if not (Atomic.get quantified_value_reported) then
+    match List.find_opt (fun (_, v) -> Term.has_quantifier v) values with
+    | Some (term, value)
+      when not (Atomic.exchange quantified_value_reported true) ->
+      KEvent.log L_warn
+        "%s gave a quantified formula as the value of a term. \
+         Kind 2 goes on without the value, but may prove less."
+        (Flags.Smt.string_of_solver s.solver_kind) ;
+      KEvent.log L_info "@[<hv 2>The value of@ %a@ is@ %a@]"
+        Term.pp_print_term term Term.pp_print_term value
+    | _ -> ()
+
 let prof_get_value s e =
   let module S = (val s.solver_inst) in
   Stat.start_timer Stat.smt_get_value_time;
   let res = S.get_value e in
   Stat.record_time Stat.smt_get_value_time;
+  (match res with `Values values -> check_values s values | _ -> ());
   res
 
 let prof_get_model s e =

@@ -300,6 +300,9 @@ module Smt : sig
   (** Which SMT solver to use. *)
   val solver : unit -> solver
 
+  (** The name of an SMT solver *)
+  val string_of_solver : solver -> string
+
   type qe_solver = [
     | `cvc5_SMTLIB
     | `Z3_SMTLIB

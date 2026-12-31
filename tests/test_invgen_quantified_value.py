@@ -6,12 +6,16 @@ Boolean invariant generators take as a candidate. When cvc5 satisfies a query
 without deciding the quantified formula, get-value may return the formula
 itself rather than a value. The generators then could not evaluate the
 candidate and stopped with an exception. They now drop it and go on with the
-others.
+others, and Kind 2 warns that the solver did not compute the value.
 
 cvc5 computes most of these values with a subsolver, but not if the formula
 has a value of an uninterpreted sort, as in the model with an abstract type. In
 the other one, a wrapper turns the subsolver off, so that the formula is
 returned.
+
+The test with the abstract type fails for want of the warning once cvc5
+computes the value (https://github.com/cvc5/cvc5/issues/13508). It has no
+purpose from then on, and can be removed.
 """
 
 import json
@@ -21,7 +25,12 @@ import sys
 
 import pytest
 
-from conftest import common_args, kind2_bin, run_timeout
+from conftest import (
+    common_args,
+    kind2_bin,
+    quantified_value_warning,
+    run_timeout,
+)
 
 # P4 is proved by the invariant generators only: BMC proves nothing
 model = """
@@ -59,8 +68,9 @@ def has_option():
 
 
 def run(path, engine, *solver_args):
-    """The answers for the properties, once checked that no invariant
-    generator failed"""
+    """The answers for the properties, once checked that the solver gave a
+    quantified formula, that Kind 2 warned about it once, and that no
+    invariant generator failed"""
     # Kind 2 stops at the timeout if a property is left undecided
     args = common_args | {"--timeout": "5"}
     proc = subprocess.run(
@@ -80,6 +90,14 @@ def run(path, engine, *solver_args):
         if obj.get("objectType") == "log"
         and obj.get("level") in ("error", "fatal")
     ), proc.stdout
+    warnings = [
+        obj
+        for obj in output
+        if obj.get("objectType") == "log"
+        and quantified_value_warning in str(obj.get("value"))
+    ]
+    assert len(warnings) == 1, proc.stdout
+    assert warnings[0]["level"] == "warn", proc.stdout
     return {
         obj["name"]: obj["answer"]["value"]
         for obj in output
