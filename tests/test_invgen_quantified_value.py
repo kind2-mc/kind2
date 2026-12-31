@@ -8,8 +8,10 @@ itself rather than a value. The generators then could not evaluate the
 candidate and stopped with an exception. They now drop it and go on with the
 others.
 
-cvc5 computes most of these values with a subsolver. A wrapper turns it off,
-so that the formula is returned for a simple model.
+cvc5 computes most of these values with a subsolver, but not if the formula
+has a value of an uninterpreted sort, as in the model with an abstract type. In
+the other one, a wrapper turns the subsolver off, so that the formula is
+returned.
 """
 
 import json
@@ -33,6 +35,18 @@ let
 tel
 """
 
+# P3 is proved by the invariant generators only
+model_abstract_type = """
+type T;
+node main(a: T; c: bool) returns (n: int);
+let
+  n = 0 -> if c then pre n + 1 else pre n;
+  check "P1" n < 5;
+  check "P2" forall (x: T) x = a;
+  check "P3" n >= 0;
+tel
+"""
+
 cvc5 = shutil.which("cvc5")
 option = "--no-check-model-subsolver"
 
@@ -42,6 +56,35 @@ def has_option():
         [cvc5, option, "--version"], capture_output=True, timeout=30
     )
     return probe.returncode == 0
+
+
+def run(path, engine, *solver_args):
+    """The answers for the properties, once checked that no invariant
+    generator failed"""
+    # Kind 2 stops at the timeout if a property is left undecided
+    args = common_args | {"--timeout": "5"}
+    proc = subprocess.run(
+        [
+            kind2_bin, "-json", *[a for pair in args.items() for a in pair],
+            "--smt_solver", "cvc5", *solver_args,
+            "--enable", "BMC", "--enable", engine, str(path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=run_timeout,
+    )
+    output = json.loads(proc.stdout)
+    assert not any(
+        "invariant generator" in str(obj.get("value"))
+        for obj in output
+        if obj.get("objectType") == "log"
+        and obj.get("level") in ("error", "fatal")
+    ), proc.stdout
+    return {
+        obj["name"]: obj["answer"]["value"]
+        for obj in output
+        if obj.get("objectType") == "property"
+    }
 
 
 @pytest.mark.skipif(cvc5 is None, reason="needs cvc5")
@@ -63,31 +106,22 @@ def test_invgen_quantified_value(tmp_path, engine):
     )
     wrapper.chmod(0o755)
 
-    # P2 is never proved, and Kind 2 stops at the timeout
-    args = common_args | {"--timeout": "5"}
-    proc = subprocess.run(
-        [
-            kind2_bin, "-json", *[a for pair in args.items() for a in pair],
-            "--smt_solver", "cvc5", "--cvc5_bin", str(wrapper),
-            "--enable", "BMC", "--enable", engine, str(path),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=run_timeout,
-    )
-    output = json.loads(proc.stdout)
-    assert not any(
-        "invariant generator" in str(obj.get("value"))
-        for obj in output
-        if obj.get("objectType") == "log"
-        and obj.get("level") in ("error", "fatal")
-    ), proc.stdout
-    answers = {
-        obj["name"]: obj["answer"]["value"]
-        for obj in output
-        if obj.get("objectType") == "property"
+    answers = run(path, engine, "--cvc5_bin", str(wrapper))
+    assert answers.get("P1") == "falsifiable", answers
+    # P2 is valid, but none of the engines proves it
+    assert answers.get("P2") != "falsifiable", answers
+    assert answers.get("P3") == "falsifiable", answers
+    assert answers.get("P4") == "valid", answers
+
+
+@pytest.mark.skipif(cvc5 is None, reason="needs cvc5")
+@pytest.mark.parametrize("engine", ["INVGEN", "INVGENOS"])
+def test_invgen_quantified_value_abstract_type(tmp_path, engine):
+    path = tmp_path / "model.luce"
+    path.write_text(model_abstract_type)
+    answers = run(path, engine)
+    assert answers == {
+        "P1": "falsifiable",
+        "P2": "falsifiable",
+        "P3": "valid",
     }
-    assert answers.get("P1") == "falsifiable", proc.stdout
-    assert answers.get("P2") != "falsifiable", proc.stdout
-    assert answers.get("P3") == "falsifiable", proc.stdout
-    assert answers.get("P4") == "valid", proc.stdout
