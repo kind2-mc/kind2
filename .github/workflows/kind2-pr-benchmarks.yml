@@ -42,7 +42,7 @@ env:
   OCAML_VERSION: 5.5.1
   # SMT solvers used by the benchmark run (Z3 as solver, SMTInterpol for
   # interpolation). Bumping either version invalidates the solver cache.
-  Z3_VERSION: "5.1.0"
+  Z3_VERSION: "5.5.0"
   SMTINTERPOL_VERSION: "2.5-1388-ga5a4ab0c"
 
 jobs:
@@ -104,7 +104,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p solver-bin
-          Z3_ZIP_NAME=z3-${Z3_VERSION}-x64-glibc-2.39
+          Z3_ZIP_NAME=z3-${Z3_VERSION}-x64-glibc-2.43
           wget -q --retry-on-http-error=429,503 --waitretry=30 https://github.com/Z3Prover/z3/releases/download/z3-${Z3_VERSION}/$Z3_ZIP_NAME.zip
           unzip -q $Z3_ZIP_NAME.zip
           cp $Z3_ZIP_NAME/bin/z3 solver-bin/
@@ -178,9 +178,8 @@ jobs:
         env:
           SHARD_INDEX: ${{ matrix.shard }}
           # Default options: Z3 as the SMT solver, SMTInterpol as the interpolating
-          # solver (auto-detected). SMTInterpol produces proper interpolants, so
-          # IC3IA never takes Z3's qe2 QE-interpolation path, avoiding the
-          # malformed output (non-linear terms / fresh constants) it can emit.
+          # solver of IC3IA. Kind 2 detects SMTInterpol, and prefers it over
+          # interpolation by quantifier elimination with Z3 (Z3qe).
         run: |
           bash scripts/benchmarks/run-benchmarks.sh \
             "$PWD/kind2-bin/kind2" \

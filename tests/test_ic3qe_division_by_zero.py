@@ -94,10 +94,17 @@ cases = {
     "real": (model("real", "(pre x / pre y) > pre z"), "cooper"),
     "real-zero-dividend": (
         model("real", "((pre x - {five}) / pre y) > pre z - {one}"), "cooper"),
-    "real-same-quotient": (same_quotient("0.0"), "cooper"),
-    "real-nested-divisor": (same_quotient("(1.0 / 0.0)"), "cooper"),
     "int-new-divisions-impl": (new_divisions, "impl"),
     "int-new-divisions-cooper": (new_divisions, "cooper"),
+}
+
+# IC3QE needs to eliminate x from `x / 0.0 = d`, which has no equivalent
+# formula without quantifiers: the value of the division is unspecified. Z3
+# returned a wrong one before 5.4.2, with which IC3QE proved the property. It
+# now keeps the quantifier, and IC3QE stops.
+not_eliminable_cases = {
+    "real-same-quotient": same_quotient("0.0"),
+    "real-nested-divisor": same_quotient("(1.0 / 0.0)"),
 }
 
 
@@ -115,6 +122,16 @@ def test_proved(tmp_path, case):
     out = run(tmp_path, *cases[case])
     assert "Property prop is valid by property directed reachability (QE)" \
         in out, out
+
+
+@pytest.mark.parametrize("case", not_eliminable_cases)
+def test_proved_or_stopped(tmp_path, case):
+    out = run(tmp_path, not_eliminable_cases[case], "cooper")
+    assert (
+        "Property prop is valid by property directed reachability (QE)" in out
+        or "Shutting down IC3QE: QE failed during generalization step" in out
+    ), out
+    assert "Property prop is invalid" not in out, out
 
 
 @pytest.mark.parametrize("qe_method", ["cooper", "impl"])

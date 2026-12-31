@@ -84,12 +84,7 @@ regression_dir = Path("regression").absolute()
 # Regression tests that are skipped, relative to the regression tree, with
 # the reason. Each is a test that a released solver cannot run; remove it
 # once a release fixes the solver.
-skipped_tests = {
-    "falsifiable/msg_enc_commutative.luce": (
-        "Z3 5.1.0 crashes on it (https://github.com/Z3Prover/z3/issues/10969,"
-        " fixed upstream but not released yet)"
-    ),
-}
+skipped_tests = {}
 
 # Arguments that regression tests need on top of those of their directory,
 # relative to the regression tree. A concrete computation with a recursive
