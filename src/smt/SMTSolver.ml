@@ -1216,8 +1216,10 @@ let get_unsat_core_lits s =
 
 (* Checks satisfiability of some literals, runs if_sat if sat and if_unsat if unsat.
    Any call to get_unsat_core_lits should be done INSIDE the continutation if_unsat,
-   and NOT in AFTER the call to check_sat_assuming. *)
-let check_sat_assuming s if_sat if_unsat literals =
+   and NOT in AFTER the call to check_sat_assuming.
+
+   If the result is unknown, runs if_unknown, which raises [Unknown] by default. *)
+let check_sat_assuming ?(if_unknown = fun _ -> raise Unknown) s if_sat if_unsat literals =
 
   (* Calling check_sat_assuming with no litteral fails with cvc5,
     so it is better to put this verification here *)
@@ -1229,30 +1231,19 @@ let check_sat_assuming s if_sat if_unsat literals =
   if S.check_sat_assuming_supported () then
 
     (* Solver supports check-sat-assuming, let's do this. *)
-    let sat =
+    match
 
-      match
+      (* Performing the check-sat. *)
+      prof_check_sat_assuming s literals
 
-        (* Performing the check-sat. *)
-        prof_check_sat_assuming s literals
+    with
 
-      with
-            
-        (* Return true if satisfiable *)
-        | `Sat -> true
-          
-        (* Return false if unsatisfiable *)
-        | `Unsat -> false
-          
-        (* Fail on unknown *)
-        | `Unknown -> raise Unknown
+      (* Executing user-provided functions. *)
+      | `Sat -> if_sat s
+      | `Unsat -> if_unsat s
+      | `Unknown -> if_unknown s
 
-        | r -> smt_error s r
-                        
-    in
-    
-    (* Executing user-provided functions. *)
-    if sat then if_sat s else if_unsat s 
+      | r -> smt_error s r
       
   else
     
@@ -1299,11 +1290,13 @@ let check_sat_assuming s if_sat if_unsat literals =
     (* Save array of assumptions *)
     s.last_assumptions <- names_array;
     
-    (* Perform check-sat *)
-    let sat = check_sat s in
-    
-    (* Evaluate continuations *)
-    let res = if sat then if_sat s else if_unsat s in
+    (* Perform check-sat and evaluate continuations *)
+    let res =
+      match check_sat s with
+      | true -> if_sat s
+      | false -> if_unsat s
+      | exception Unknown -> if_unknown s
+    in
 
     (* Pop assumption literals from stack *)
     pop s;

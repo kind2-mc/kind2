@@ -369,13 +369,15 @@ module Make (Graph : GraphSig) : Out = struct
 
 
   (** Queries step to identify invariants, prunes trivial ones away,
-  communicates non-trivial ones and adds them to the transition system. *)
+  communicates non-trivial ones and adds them to the transition system.
+
+  Also returns the candidates the solver cannot decide. *)
   let find_invariants
     blah two_state in_sys lsd sys_map top_sys sys pruner k f candidates
   =
     (* Format.printf "find_invariants (%d)@.@." (List.length candidates) ;
     Format.printf "  query_step@.@." ; *)
-    let invs = Lsd.query_step two_state in_sys lsd candidates in
+    let invs, undecided = Lsd.query_step two_state in_sys lsd candidates in
     
     (* Applying client function. *)
     let invs = f invs in
@@ -397,7 +399,7 @@ module Make (Graph : GraphSig) : Out = struct
     (* Adding sanitized non-trivial to step checker. *)
     Lsd.step_add_invariants lsd two_state invs ;
 
-    non_trivial, trivial, top_level_inc
+    non_trivial, trivial, List.map fst undecided, top_level_inc
 
   let candidate_count = 200
 
@@ -413,10 +415,13 @@ module Make (Graph : GraphSig) : Out = struct
       let candidates, postponed = take non_invs 1 candidates in
       (* Format.printf "find_invariants %d (%d postponed)@.@."
         (List.length candidates) (List.length postponed) ; *)
-      let non_trivial', trivial', top_level_inc' =
+      let non_trivial', trivial', undecided, top_level_inc' =
         find_invariants
           blah two_state in_sys lsd sys_map top_sys sys pruner k f candidates
       in
+      (* The candidates to check again, together with the next ones. Those the
+         solver cannot decide are left out, as they would only cause the next
+         ones to be split. *)
       let non_invs =
         candidates |> List.fold_left (
           fun acc ((eq, _) as pair) ->
@@ -424,6 +429,8 @@ module Make (Graph : GraphSig) : Out = struct
               List.memq eq non_trivial'
             ) || (
               List.memq eq trivial'
+            ) || (
+              List.memq eq undecided
             ) then acc else pair :: acc
         ) []
       in
@@ -748,6 +755,13 @@ module Make (Graph : GraphSig) : Out = struct
       KEvent.log L_warn
         "Invariant generation stops: a model of the system has arrays of \
          more than %d elements, too many to read" SMTSolver.max_array_elements ;
+      quit ()
+    (* Whether the candidates hold in the base case is unknown *)
+    | SMTSolver.Unknown ->
+      if not (EngineDomains.is_terminating ()) then
+        KEvent.log L_warn
+          "%s Invariant generation stops: the solver cannot tell whether some \
+           candidates hold" (pref_s two_state) ;
       quit ()
     (* [quit] itself unwinds with [Exit], e.g. when there is no
        candidate to run on: normal termination, not an error *)

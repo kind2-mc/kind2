@@ -97,8 +97,10 @@ pair representative / eq class member meaning that if the candidate is indeed
 invariant, we can drop the class member from the equivalence class.
 
 Returns the elements of [candidates] for which the first element of the pair
-(the term) is an invariant. *)
-val query_step : bool -> 'a InputSystem.t -> step -> (Term.t * 'b) list -> (Term.t * 'b) list
+(the term) is an invariant, and those the solver cannot decide. *)
+val query_step :
+  bool -> 'a InputSystem.t -> step -> (Term.t * 'b) list ->
+  (Term.t * 'b) list * (Term.t * 'b) list
 
 (** Queries step, returns an option of the model, of the state variables
 [vars] only if given (see [query_base]). *)

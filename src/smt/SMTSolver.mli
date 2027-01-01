@@ -235,8 +235,11 @@ val get_unsat_core_lits : t -> Term.t list
     The list [l] should contain only positive Boolean constants,
     although this is not enforced. If the solver does not support the
     [check-sat-assuming] command it is simulated by asserting the
-    literals on a new context. *)
-val check_sat_assuming : t ->
+    literals on a new context.
+
+    If the solver cannot tell, [if_unknown] is evaluated. It raises
+    {!Unknown} by default. *)
+val check_sat_assuming : ?if_unknown:(t -> 'a) -> t ->
 
   (* If sat. *)
   (t -> 'a) ->
