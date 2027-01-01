@@ -72,19 +72,23 @@ def commands():
 def answer(text):
     print(text, flush=True)
 
-asserted, has_base, no_model = [], False, False
+asserted, kind, no_model = [], "pruning", False
 for command in commands():
     words = re.findall(r"[^\\s()]+", command)
     if words[0] == "assert":
         asserted.append(command)
+    elif words[0] == "push":
+        kind = "initial"
     elif words[0] == "check-sat-assuming":
         # The base case also assumes the initial state. The same solver is
-        # used for the step case afterwards, but not for the pruning.
+        # used for the step case afterwards, but not for the pruning. Nor is
+        # the one that checks the properties in the initial state, which is
+        # the only one that pushes.
         actlits = words[1:]
         no_model = False
         if len(actlits) > 1:
-            has_base = True
-        elif {kind!r} == ("step" if has_base else "pruning"):
+            kind = "step"
+        elif kind == {kind!r}:
             about = [a for a in asserted if actlits[0] in a]
             empty = any(re.search(r"\\(not\\s+true\\s*\\)", a) for a in about)
             with open({str(log)!r}, "a") as log:

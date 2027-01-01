@@ -267,7 +267,22 @@ module Make (Graph : GraphSig) : Out = struct
     ) (0, [])
 
 
-  (** Communicates some invariants and adds them to the trans sys. *)
+  (** The invariants that prove a property of [sys], among some invariants.
+
+  The two-state version does not check the initial state, so this is done here.
+  The terms returned are one-state invariants. *)
+  let proved_properties two_state in_sys sys invs =
+    let props =
+      Sys.props_list_of_bound sys Num.zero |> List.map snd |> Set.of_list
+    in
+    match List.filter (fun inv -> Set.mem inv props) invs with
+    | [] -> []
+    | invs when two_state -> Lsd.hold_initially in_sys sys invs
+    | invs -> invs
+
+
+  (** Communicates some invariants and adds them to the trans sys. The trivial
+  ones are left out, except for those that prove a property. *)
   let communicate_and_add
     two_state in_sys top_sys sys_map sys k blah non_trivial trivial
   =
@@ -323,11 +338,34 @@ module Make (Graph : GraphSig) : Out = struct
        Certifying each by itself left out the trivial invariants it relied
        on, and the conjunction of the certificates of the system could then
        be not inductive (#1929). *)
-    let cert =
-      Numeral.to_int k + 1, Term.mk_and (non_trivial @ trivial)
+    let all = non_trivial @ trivial in
+    (* The rest of the framework learns that a property holds when it is
+       communicated as a one-state invariant. It is not redundant then, even
+       if it is trivial. *)
+    let properties = proved_properties two_state in_sys sys all in
+    (* The two-state version does not check the initial state, and the others
+       may be false there. The certificate has to hold in it, so they are
+       guarded with the init flag. Their conjunction is still inductive, as the
+       step query does not assume them in its first state. Certification does
+       the same with the terms over two states. *)
+    let guard inv =
+      if
+        not two_state || List.memq inv properties
+        || CertifChecker.is_two_state inv
+      then inv
+      else Term.mk_or [ Sys.init_flag_of_bound sys Num.zero ; inv ]
     in
-    List.map (fun i -> i, cert) non_trivial
-    |> communicate_invariants top_sys sys_map two_state sys
+    let cert = Numeral.to_int k + 1, Term.mk_and (List.map guard all) in
+    let others =
+      List.filter (fun inv -> not (List.memq inv properties)) non_trivial
+    in
+    let communicate two_state invs =
+      List.map (fun i -> i, cert) invs
+      |> communicate_invariants top_sys sys_map two_state sys
+    in
+    let cnt, invs = communicate false properties in
+    let cnt', invs' = communicate two_state others in
+    cnt + cnt', invs @ invs'
 
 
   (** Receives messages from the rest of the framework.
