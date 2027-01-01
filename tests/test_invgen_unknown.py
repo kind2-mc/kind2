@@ -6,8 +6,11 @@ model of the solver, and go on with the others. If there is no such candidate,
 they cannot tell whether the candidates hold in the base case, and stop with a
 warning.
 
+In the step case, they set aside the candidates the solver cannot decide, and
+still prove the others.
+
 Which queries Z3 cannot decide depends on its version, so a wrapper replaces
-one of its answers with unknown.
+some of its answers with unknown.
 """
 
 import json
@@ -33,17 +36,80 @@ warning = "Invariant generation stops: the solver cannot tell"
 z3 = shutil.which("z3")
 
 
-def run(tmp_path, hidden_answer, engine, check_sat_assume):
+def hide_answer(answer):
+    """A wrapper of Z3 that replaces an answer with unknown"""
+    return (
+        "#!/bin/sh\n"
+        f'case "$*" in *version*) exec "{z3}" "$@";; esac\n'
+        f'"{z3}" "$@" | sed -u "s/^{answer}\\$/unknown/"\n'
+    )
+
+
+def undecided(kind, text, log):
+    """A wrapper of Z3 that answers unknown, and gives no model, to the queries
+    about candidates that contain the text, in the step case or in the pruning.
+    It writes to the log the number of candidates of the queries: 0 or some.
+
+    Kind 2 waits for the answer to a command before it sends the next one, so
+    the wrapper can answer in place of Z3."""
+    return f"""#!{sys.executable}
+import os, re, subprocess, sys
+
+if any("version" in arg for arg in sys.argv[1:]):
+    os.execv({z3!r}, [{z3!r}, *sys.argv[1:]])
+
+z3 = subprocess.Popen([{z3!r}, *sys.argv[1:]], stdin=subprocess.PIPE, text=True)
+
+def commands():
+    command, depth = "", 0
+    for line in sys.stdin:
+        command += line
+        depth += line.count("(") - line.count(")")
+        if depth == 0 and command.strip():
+            yield command
+            command = ""
+
+def answer(text):
+    print(text, flush=True)
+
+asserted, has_base, no_model = [], False, False
+for command in commands():
+    words = re.findall(r"[^\\s()]+", command)
+    if words[0] == "assert":
+        asserted.append(command)
+    elif words[0] == "check-sat-assuming":
+        # The base case also assumes the initial state. The same solver is
+        # used for the step case afterwards, but not for the pruning.
+        actlits = words[1:]
+        no_model = False
+        if len(actlits) > 1:
+            has_base = True
+        elif {kind!r} == ("step" if has_base else "pruning"):
+            about = [a for a in asserted if actlits[0] in a]
+            empty = any(re.search(r"\\(not\\s+true\\s*\\)", a) for a in about)
+            with open({str(log)!r}, "a") as log:
+                log.write("0\\n" if empty else "some\\n")
+            if any({text!r} in a for a in about):
+                no_model = True
+                answer("unknown")
+                continue
+    elif words[0] == "get-value" and no_model:
+        answer('(error "there is no model")')
+        continue
+    z3.stdin.write(command)
+    z3.stdin.flush()
+z3.stdin.close()
+z3.wait()
+"""
+
+
+def run(tmp_path, source, wrapper_source, engine, check_sat_assume):
     """The names of the valid properties and the number of warnings, once
     checked that no invariant generator failed and nothing was falsified"""
     path = tmp_path / "model.luce"
-    path.write_text(model)
+    path.write_text(source)
     wrapper = tmp_path / "z3"
-    wrapper.write_text(
-        "#!/bin/sh\n"
-        f'case "$*" in *version*) exec "{z3}" "$@";; esac\n'
-        f'"{z3}" "$@" | sed -u "s/^{hidden_answer}\\$/unknown/"\n'
-    )
+    wrapper.write_text(wrapper_source)
     wrapper.chmod(0o755)
     # Kind 2 stops at the timeout, as P1 is left undecided
     args = common_args | {"--timeout": "5"}
@@ -82,16 +148,40 @@ pytestmark = [
     pytest.mark.skipif(
         sys.platform == "win32", reason="needs a POSIX shell for the wrapper"
     ),
-    pytest.mark.parametrize("check_sat_assume", ["true", "false"]),
     pytest.mark.parametrize("engine", ["INVGEN", "INVGENOS"]),
 ]
 
 
+both_check_sat = pytest.mark.parametrize("check_sat_assume", ["true", "false"])
+
+
+@both_check_sat
 def test_tentative_model(tmp_path, engine, check_sat_assume):
     """Unknown instead of sat: the tentative models are enough to go on"""
-    assert run(tmp_path, "sat", engine, check_sat_assume) == (["P2"], 0)
+    wrapper = hide_answer("sat")
+    assert run(tmp_path, model, wrapper, engine, check_sat_assume) == (["P2"], 0)
 
 
+@both_check_sat
 def test_no_model(tmp_path, engine, check_sat_assume):
     """Unknown instead of unsat: nothing can be proved"""
-    assert run(tmp_path, "unsat", engine, check_sat_assume) == ([], 1)
+    wrapper = hide_answer("unsat")
+    assert run(tmp_path, model, wrapper, engine, check_sat_assume) == ([], 1)
+
+
+def test_undecided_step(tmp_path, engine):
+    """The solver cannot decide some candidates in the step case: the others
+    are proved, although they are in the same query at first"""
+    log = tmp_path / "log"
+    source = model.replace("tel", '  check "P3" n < 41777;\ntel')
+    wrapper = undecided("step", "41777", log)
+    assert run(tmp_path, source, wrapper, engine, "true") == (["P2"], 0)
+    assert set(log.read_text().split()) == {"some"}
+
+
+def test_undecided_pruning(tmp_path, engine):
+    """The solver cannot tell which invariants are trivial: none is discarded"""
+    log = tmp_path / "log"
+    wrapper = undecided("pruning", "", log)
+    assert run(tmp_path, model, wrapper, engine, "true") == (["P2"], 0)
+    assert set(log.read_text().split()) == {"some"}

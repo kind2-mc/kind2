@@ -401,12 +401,19 @@ pair representative / eq class member meaning that if the candidate is indeed
 invariant, we can drop the class member from the equivalence class.
 
 Returns the elements of [candidates] for which the first element of the pair
-(the term) is an invariant. There is none if the solver cannot tell and gives no
-reason to discard only some of them. *)
+(the term) is an invariant, and those the solver cannot decide.
+
+If it cannot decide some candidates together, and gives no reason to discard
+only some of them, each half is queried on its own. So a candidate the solver
+cannot decide does not prevent the others from being proved. The invariants
+found in each half are inductive by themselves, and so is their union. *)
 let query_step two_state in_sys step_checker candidates =
   (* Format.printf "query_step (%d)@.@." (List.length candidates) ; *)
 
-  let rec loop candidates =
+  (* [undecided] accumulates the candidates the solver cannot decide. *)
+  let rec loop undecided = function
+  | [] -> [], undecided
+  | candidates ->
     (* Restarting solver if necessary. *)
     conditional_step_solver_reset in_sys step_checker ;
 
@@ -443,9 +450,9 @@ let query_step two_state in_sys step_checker candidates =
 
     (* Format.printf "check sat (%d)@.@." (List.length candidates) ; *)
 
-    (* Will be [None] if all candidates are invariants. Otherwise, will be
-    the candidates that were **not** falsified, at 0, with their info. *)
-    let unfalsified_opt =
+    (* If some candidates were falsified, will be those that were **not**, at
+    0, with their info. *)
+    let result =
       let minus_k = Num.(~- k) in
       (* Remove falsified candidates. *)
       let unfalsified term_values =
@@ -461,13 +468,14 @@ let query_step two_state in_sys step_checker candidates =
         ~if_unknown:(
           fun solver ->
             match tentative_values solver cands with
-            | Some term_values -> Some (unfalsified term_values)
-            | None -> Some []
+            | Some term_values -> `Unfalsified (unfalsified term_values)
+            | None -> `Unknown
         )
         (* If sat, get values. *)
-        (fun solver -> Some (Smt.get_term_values solver cands |> unfalsified))
+        (fun solver ->
+          `Unfalsified (Smt.get_term_values solver cands |> unfalsified))
         (* If unsat. *)
-        (fun _ -> None)
+        (fun _ -> `Invariants)
         [ actlit ]
     in
     (* Format.printf "done@.@." ; *)
@@ -476,13 +484,21 @@ let query_step two_state in_sys step_checker candidates =
     Smt.trace_comment solver "Deactivating actlit for check." ;
     Term.mk_not actlit |> Smt.assert_term solver ;
 
-    match unfalsified_opt with
-    | None -> candidates
-    | Some candidates -> loop candidates
+    match result, candidates with
+    | `Invariants, _ -> candidates, undecided
+    | `Unfalsified candidates, _ -> loop undecided candidates
+    | `Unknown, [ candidate ] -> [], candidate :: undecided
+    | `Unknown, _ ->
+      let half = List.length candidates / 2 in
+      let fst_half = List.filteri (fun i _ -> i < half) candidates in
+      let snd_half = List.filteri (fun i _ -> i >= half) candidates in
+      let invs, undecided = loop undecided fst_half in
+      let invs', undecided = loop undecided snd_half in
+      List.rev_append invs invs', undecided
   in
 
   (* control_query_size [] candidates *)
-  loop candidates
+  loop [] candidates
 
 (** Queries step, returns an option of the model. *)
 let nu_query_step ?vars two_state in_sys step_checker candidates =
@@ -655,7 +671,9 @@ let query_pruning in_sys pruning_checker =
 
   let { solver } = pruning_checker in
   
-  let rec loop non_trivial candidates =
+  let rec loop non_trivial = function
+  | [] -> non_trivial, []
+  | candidates ->
 
     (* Restarting solver if necessary. *)
     conditional_pruning_solver_reset in_sys pruning_checker ;
