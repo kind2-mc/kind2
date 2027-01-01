@@ -837,6 +837,7 @@ let add_subsystem
     map_up
     map_down
     guard_clock
+    guard_cert
     active
     assumes
     subsystems =
@@ -847,6 +848,7 @@ let add_subsystem
       TransSys.map_up; 
       TransSys.map_down; 
       TransSys.guard_clock;
+      TransSys.guard_cert;
       TransSys.active;
       TransSys.assumes }
   in
@@ -1424,6 +1426,7 @@ let rec constraints_of_node_calls
            this node instance does not have an activation
            condition *)
         (fun _ t -> t)
+        (fun ~two_state:_ _ t -> t)
         (* The call is executed when the branch of the when block it is in
            is, always otherwise *)
         (fun i ->
@@ -1514,6 +1517,14 @@ let rec constraints_of_node_calls
              [Var.mk_state_var_instance restart i |> Term.mk_var
               |> Term.mk_not;
               t])
+        (* A term over one state also holds when the node is restarted *)
+        (fun ~two_state i t ->
+           if two_state then
+             Term.mk_implies
+               [Var.mk_state_var_instance restart i |> Term.mk_var
+                |> Term.mk_not;
+                t]
+           else t)
         (* The call is executed at every step, restarted or not *)
         (fun _ -> Term.t_true)
         node_assumes
@@ -2001,6 +2012,13 @@ let rec constraints_of_node_calls
         state_var_map_up
         state_var_map_down
         guard_clock
+        (fun ~two_state i t ->
+           let has_ticked = Var.mk_state_var_instance has_ticked i |> Term.mk_var in
+           if two_state then
+             guard_clock i (Term.mk_implies [has_ticked; t])
+           else
+             let clock = Var.mk_state_var_instance clock i |> Term.mk_var in
+             Term.mk_implies [Term.mk_or [clock; has_ticked]; t])
         (* The call is executed when its clock is true *)
         (fun i -> Var.mk_state_var_instance clock i |> Term.mk_var)
         node_assumes

@@ -123,6 +123,21 @@ type instance =
         the term [c => t] where [c] is the clock of the subsystem
         instance. *)
 
+    guard_cert : two_state:bool -> Numeral.t -> Term.t -> Term.t;
+    (** Add a guard to a conjunct of a certificate of the called system, in the
+        state variables of this system, such that the certificate is inductive
+        here too.
+
+        A conjunct over one state holds from the first step at which the
+        instance runs, also at the steps where it does not run: it keeps its
+        state there. A conjunct over two states, the given offset and the
+        previous one, holds at the steps where the instance runs, if it ran
+        before and is not restarted.
+
+        The certificate is inductive here if it is 1-inductive in the called
+        system. If it needs more steps, it may not be, as the steps at which
+        the instance does not run count too. *)
+
     active : Numeral.t -> Term.t;
     (** The call is executed at the offset: the clock of a call with an
         activation condition, the branch of a call in a [when] block, [true]
@@ -816,6 +831,17 @@ val invars_of_bound : ?one_state_only:bool -> t -> Numeral.t -> Term.t list
 
 (** Return invariants with their certificates *)
 val get_invariants : t -> Invs.t
+
+(** The one-state invariants, at offset zero and in the state variables of the
+    given system, that the systems it calls have by construction, directly or
+    not: their initial state constraint holds if their init flag is true, and
+    the conjuncts of their transition relation over one state hold otherwise.
+
+    An activation condition guards them as it guards a certificate, see
+    [guard_cert]. The result only has those of the calls with an activation
+    condition or a restart: for the others, the invariant of the caller, which
+    is among its {!get_invariants}, already says the same. *)
+val state_invariants_of_calls : t -> Term.t list
 
 (** Returns the invariants for all (sub)systems. *)
 val get_all_invariants : t -> Invs.t Scope.Map.t

@@ -192,6 +192,10 @@ let guard_two_state_term_list t v_at_0 =
    as argument) *)
 let roll sigma t =
 
+  (* The encoding of the select operators needs the array variables, which
+     are replaced here *)
+  let t = Term.convert_select t in
+
   Term.map (fun _ term ->
 
     if Term.is_free_var term then
@@ -399,9 +403,20 @@ let extract_props_certs sys =
 
 
 
+(* The invariants that the called systems have by construction, as
+   certificates.
+
+   The invariant generators assume the one of the system they run on, and do
+   not put it in the certificates they give. If it is not the top system, and
+   the call has an activation condition or a restart, the transition relation
+   of the top system does not imply it in the first state of a step query. *)
+let certs_of_calls sys =
+  TS.state_invariants_of_calls sys |> List.map (fun inv -> 1, inv)
+
+
 let global_certificate sys =
   let props, certs = extract_props_certs sys in
-  Term.mk_and props, Certificate.merge certs
+  Term.mk_and props, Certificate.merge (certs_of_calls sys @ certs)
 
 
 
@@ -727,10 +742,15 @@ let rec cherry_pick solver trans
           (TransSys.vars_of_bounds trans Numeral.zero Numeral.one)
        in
 
-       (* Evaluation function. *)
+       (* Evaluation function. A term that has no value, such as one with a
+          quantifier or with a selector of another constructor, counts as
+          false: its invariant is added, which is always sound. *)
        let eval term =
-         Eval.eval_term (TransSys.uf_defs trans) model term
-         |> Eval.bool_of_value in
+         try
+           Eval.eval_term (TransSys.uf_defs trans) model term
+           |> Eval.bool_of_value
+         with Invalid_argument _ -> false
+       in
 
        (* Look for all or the first invariant which evaluate to false *)
        let other_invs, extra_needed, _ =
@@ -1115,8 +1135,9 @@ let find_bound_frontier_dicho sys solver kmax invs prop =
 
 
 (* Minimization of certificate: returns the minimum bound for k-induction and a
-   list of useful invariants for this preservation step *)
-let minimize_invariants sys props invs_predicate =
+   list of useful invariants for this preservation step. The certificates
+   [extra_certs] are used in addition to those of the system. *)
+let minimize_invariants ?(extra_certs=[]) sys props invs_predicate =
   (* printf "@{<b>Certificate minimization@}@."; *)
 
   (* Extract certificates of top level system *)
@@ -1133,7 +1154,7 @@ let minimize_invariants sys props invs_predicate =
       fun (_, inv) -> filter inv
     )
   in
-  let certs = Certificate.split_certs certs in
+  let certs = Certificate.split_certs (extra_certs @ certs) in
   let k, invs =
     List.fold_left (
       fun (m, invs) (k, i) ->
@@ -1229,7 +1250,7 @@ let minimize_invariants sys props invs_predicate =
     k, invs
 
 let minimize_certificate sys =
-  minimize_invariants sys None None
+  minimize_invariants ~extra_certs:(certs_of_calls sys) sys None None
 
 
 (***********************************************)
@@ -2292,6 +2313,7 @@ let mk_inst init_flag sys formal_vars =
       map_down;
       map_up;
       guard_clock = (fun _ t -> t);
+      guard_cert = (fun ~two_state:_ _ t -> t);
       active = (fun _ -> Term.t_true);
       assumes = None } ]
 

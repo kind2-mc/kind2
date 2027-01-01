@@ -242,6 +242,10 @@ let subsystems_of_sexpr = function
       map_down;
       map_up;
       guard_clock;
+      (* The format only has the guard of the invariants *)
+      guard_cert = (fun ~two_state i t ->
+        let t = guard_clock i t in
+        if two_state then guard_clock Numeral.(pred i) t else t);
       active = (fun _ -> Term.t_true);
       assumes = None
     }

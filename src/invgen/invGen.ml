@@ -347,7 +347,11 @@ module Make (Graph : GraphSig) : Out = struct
        may be false there. The certificate has to hold in it, so they are
        guarded with the init flag. Their conjunction is still inductive, as the
        step query does not assume them in its first state. Certification does
-       the same with the terms over two states. *)
+       the same with the terms over two states.
+
+       The certificate does not have the invariant that the system has by
+       construction, which the step query assumes too. Certification adds it,
+       see [TransSys.state_invariants_of_calls]. *)
     let guard inv =
       if
         not two_state || List.memq inv properties

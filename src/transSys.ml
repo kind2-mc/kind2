@@ -84,6 +84,10 @@ type instance =
        clock of the node instance is false *)
     guard_clock : Numeral.t -> Term.t -> Term.t;
 
+    (* Add a guard to a conjunct of a certificate of the called system, see
+       the interface *)
+    guard_cert : two_state:bool -> Numeral.t -> Term.t -> Term.t;
+
     (* The call is executed at the offset: the clock of a call with an
        activation condition, the branch of a call in a [when] block, [true]
        for an unconditional call; in the state variables of this system *)
@@ -208,6 +212,11 @@ type t =
     (** The conjuncts of the transition relation that only constrain the
         current state, with the same part of every subsystem it calls
         unconditionally inlined; see [mk_trans_sys]. *)
+
+    state_invariant : Term.t;
+    (** The one-state invariant at offset zero that the system has by
+        construction: the initial state constraint if the init flag is true,
+        [one_state_trans] otherwise; see [mk_trans_sys]. *)
 
     properties : Property.t list;
     (** Properties to prove invariant for this transition system 
@@ -2599,7 +2608,7 @@ let mk_trans_sys
     List.exists (StateVar.equal_state_vars init_flag_state_var) state_vars
   );
 
-  let () =
+  let state_invariant =
     let flag =
       Var.mk_state_var_instance init_flag_state_var trans_base |> Term.mk_var
     in
@@ -2610,12 +2619,10 @@ let mk_trans_sys
       else Term.mk_implies [Term.mk_not flag; one_state_trans]
     in
     (* Invariants are stored at offset 0 *)
-    let inv =
-      close_term instance_var_bindings inv
-      |> Term.bump_state Numeral.(~- trans_base)
-    in
-    Invs.add_os invariants inv (1, inv)
+    close_term instance_var_bindings inv
+    |> Term.bump_state Numeral.(~- trans_base)
   in
+  Invs.add_os invariants state_invariant (1, state_invariant) ;
 
   (* Transition system containing only the subsystems *)
   let trans_sys = 
@@ -2647,6 +2654,7 @@ let mk_trans_sys
       trans_formals;
       trans;
       one_state_trans;
+      state_invariant;
       properties;
       mode_requires;
       logic;
@@ -2665,6 +2673,45 @@ let mk_trans_sys
   trans_sys, instance_var_id_start'
   
 
+
+
+(* The term of a called system in the state variables of its caller, for the
+   call with the map of state variables [map_up] *)
+let instantiate_in_caller { global_consts } map_up t =
+  Term.map_state_vars
+    (fun sv ->
+       try SVM.find sv map_up with
+         | Not_found ->
+           if
+             StateVar.is_const sv
+             && List.mem (Var.mk_const_state_var sv) global_consts
+           then sv
+           else (
+             Format.eprintf "Not found in map up %a@."
+               StateVar.pp_print_state_var sv;
+             assert false))
+    t
+
+
+let state_invariants_of_calls trans_sys =
+  (* The guards of an unconditional call do not change a term *)
+  let is_conditional { guard_cert } =
+    let t = Term.t_false in
+    not (Term.equal (guard_cert ~two_state:true Numeral.zero t) t)
+  in
+  fold_subsystem_instances
+    (fun { state_invariant } instances accum ->
+       let accum = List.concat accum in
+       match instances with
+       | (_, call) :: _ when is_conditional call ->
+         List.fold_left
+           (fun t (caller, { map_up; guard_cert }) ->
+              instantiate_in_caller caller map_up t
+              |> guard_cert ~two_state:false Numeral.zero)
+           state_invariant instances
+         :: accum
+       | _ -> accum)
+    trans_sys
 
 
 (* Instantiates a term for the top system by going up the system
@@ -2707,6 +2754,13 @@ let instantiate_term_cert_all_levels
       | None, None -> None
   in
 
+  let rec conjuncts t =
+    match Term.node_of_term t with
+    | Term.T.Node (s, l) when Symbol.node_of_symbol s == `AND ->
+      List.concat_map conjuncts l
+    | _ -> [ t ]
+  in
+
   (* Instantiate term at all systems, add the instance at the top
      level to a list, and the instances at the intermediate levels
      to a map *)
@@ -2720,22 +2774,12 @@ let instantiate_term_cert_all_levels
       (Term.TermMap.singleton term cert, accum)
       
     (* At a system that is not the top system *)
-    | (({global_consts} as trans_sys), { map_up; guard_clock }) :: tl ->
+    | (trans_sys, { map_up; guard_clock; guard_cert }) :: tl ->
 
       (* Instantiate term to this system *)
-      let inst_term t =
-        Term.map_state_vars
-          (fun sv -> 
-             try SVM.find sv map_up with
-               | Not_found ->
-                 if (StateVar.is_const sv && List.mem (Var.mk_const_state_var sv) global_consts) then
-                   sv
-                 else (
-                   Format.eprintf "Not found in map up %a@." StateVar.pp_print_state_var sv;
-                   assert false)
-          )
-          t
-        |> fun t ->
+      let inst_term = instantiate_in_caller trans_sys map_up in
+
+      let guard_inv t =
         (* A two-state invariant of the called system relates two consecutive
         steps OF THAT SYSTEM. Under an activation condition the system only
         steps when its clock is true, so at the caller the pair
@@ -2761,8 +2805,26 @@ let instantiate_term_cert_all_levels
         else guard_clock offset t
       in
 
-      let term' = inst_term term in
-      let cert' = let k, phi = cert in k, inst_term phi in
+      (* The guards of an invariant are too strong for a certificate: it would
+         say nothing about the state of the called system at the steps where
+         it does not run, in which the system resumes later, and would not be
+         inductive. *)
+      let guard_certificate phi =
+        let one_state, two_states =
+          conjuncts phi |> List.partition (fun t ->
+            match Term.var_offsets_of_term t with
+            | Some lo, Some _ -> Numeral.equal lo offset
+            | _ -> true)
+        in
+        let guard two_state = function
+          | [] -> []
+          | l -> [ guard_cert ~two_state offset (Term.mk_and l) ]
+        in
+        Term.mk_and (guard false one_state @ guard true two_states)
+      in
+
+      let term' = inst_term term |> guard_inv in
+      let cert' = let k, phi = cert in k, inst_term phi |> guard_certificate in
 
       (* Add instaniated term to intermediate systems *)
       let accum' = 

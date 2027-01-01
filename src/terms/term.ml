@@ -2263,8 +2263,10 @@ let convert_select term =
   if Flags.Arrays.smt () then term
   else    
     map (fun _ t ->
-        (* Term is a select operation? *)
-        if is_select t then
+        (* Term is a select operation, and not encoded already? The array of an
+           encoded one may not be a variable any more: certification writes a
+           state variable as a function of the step. *)
+        if is_select t && not (Symbol.is_uf (node_symbol_of_term t)) then
           (* Get array variable and indexes of term *)
           let var, indexes = indexes_and_var_of_select t in
           (* Get indexes of type of variable *)
