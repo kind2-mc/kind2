@@ -851,26 +851,33 @@ let max_array_elements = 1 lsl 16
 let get_typed_term_values_at_once s typed_terms =
   let module S = (val s.solver_inst) in
   if typed_terms = [] then [] else
-  (* SMTInterpol gives one value for a term that is in the query twice: each
-     is in it once *)
-  let indexes = Term.TermHashtbl.create 17 in
+  (* SMTInterpol gives one value for an expression that is in the query twice:
+     each is in it once. Different terms may be printed as the same
+     expression. *)
+  let indexes = Hashtbl.create 17 in
+  let index_of_term = Term.TermHashtbl.create 17 in
   let distinct =
-    List.filter
+    List.filter_map
       (fun (t, _) ->
-         let is_new = not (Term.TermHashtbl.mem indexes t) in
-         if is_new then
-           Term.TermHashtbl.add indexes t (Term.TermHashtbl.length indexes) ;
-         is_new)
+         if Term.TermHashtbl.mem index_of_term t then None else
+         let expr = S.Conv.smtexpr_of_term t in
+         let str = S.Conv.string_of_expr expr in
+         match Hashtbl.find_opt indexes str with
+         | Some i -> Term.TermHashtbl.add index_of_term t i ; None
+         | None ->
+           let i = Hashtbl.length indexes in
+           Hashtbl.add indexes str i ;
+           Term.TermHashtbl.add index_of_term t i ;
+           Some expr)
       typed_terms
   in
   match
-    prof_get_value s
-      (List.map (fun (t, _) -> S.Conv.smtexpr_of_term t) distinct)
+    prof_get_value s distinct
   with
   | `Values m when List.length m = List.length distinct ->
     let values = Array.of_list m in
     List.map (fun (term, ty) ->
-      let _, smt_value = values.(Term.TermHashtbl.find indexes term) in
+      let _, smt_value = values.(Term.TermHashtbl.find index_of_term term) in
       let value = S.Conv.term_of_smtexpr smt_value in
       if
         Type.equal_types (Term.type_of_term value) Type.t_int &&

@@ -197,12 +197,29 @@ let get_logic sys =
   )
   | _ -> TransSys.get_logic sys
 
-let mk_solver sys =
+(* Whether the main solver can take the predicates that the interpolating
+   solver finds for a system with the features [sys_features]. Those of
+   SMTInterpol over machine integers are also over integers, and these solvers
+   refuse both together. *)
+let main_solver_takes_interpolants sys_features =
+  match Flags.Smt.itp_solver (), Flags.Smt.solver () with
+  | `SMTInterpol_SMTLIB,
+    (`Yices2_SMTLIB | `Bitwuzla_SMTLIB | `MathSAT_SMTLIB) ->
+    not (TermLib.FeatureSet.mem TermLib.BV sys_features)
+  | _ -> true
+
+let mk_solver sys_features sys =
+   let logic =
+     let logic = get_logic sys in
+     (* Without interpolants, the solver only sees the system *)
+     if main_solver_takes_interpolants sys_features then logic
+     else TransSys.get_logic sys
+   in
    let solver =
      SMTSolver.create_instance
        ~produce_models:true
        ~produce_unsat_assumptions:true
-       (get_logic sys)
+       logic
        (Flags.Smt.solver ())
    in
 
@@ -447,8 +464,20 @@ let refine fwd solver sys prop_name sys_features predicates cubes =
                 "IC3IA (SMTInterpol) disabled for property %s: this version of \
                  SMTInterpol does not support machine integers, and the \
                  refinement of the abstraction needs them. Use SMTInterpol \
-                 2.5-%d or later."
-                prop_name SMTInterpolDriver.machine_integers_version))
+                 %s or later."
+                prop_name
+                (SMTInterpolDriver.string_of_version
+                   SMTInterpolDriver.machine_integers_version)))
+         | `SMTInterpol_SMTLIB
+           when not (main_solver_takes_interpolants sys_features) ->
+           raise (UnsupportedFeature
+             (Format.sprintf
+                "IC3IA (SMTInterpol) disabled for property %s: the \
+                 interpolants of SMTInterpol over machine integers are also \
+                 over integers, and the main solver does not support both \
+                 together. Use Z3, cvc5 or SMTInterpol as the main solver, or \
+                 another interpolating solver."
+                prop_name))
          | _ -> ()) ;
 
         let produce_interpolants, logic =
@@ -1204,7 +1233,7 @@ let main_ic3ia fwd sys_features prop in_sys param sys =
    (* The clauses of an earlier run in the domain are of another system *)
    Term.TermHashtbl.reset (clause_logics ()) ;
 
-   let solver, actlits = mk_solver sys in
+   let solver, actlits = mk_solver sys_features sys in
 
    let prop_name = prop.Property.prop_name in
 

@@ -4304,6 +4304,12 @@ let parse_clas specs anon_action =
 let support_new_bv_cast_operators' = ref false
 let support_new_bv_cast_operators () = !support_new_bv_cast_operators'
 
+(* True iff a solver in use only has their former names. Recent versions of Z3
+   have no int2bv, so this is not the negation of the above, which is also
+   false if no solver that has the operators was detected. *)
+let requires_former_bv_cast_operators' = ref false
+let requires_former_bv_cast_operators () = !requires_former_bv_cast_operators'
+
 let solver_dependent_actions solver =
 
   (* Run [bin] with the single argument [arg] and extract the version from
@@ -4371,7 +4377,8 @@ let solver_dependent_actions solver =
       );
       if (major_rev > 4) ||
          (major_rev = 4 && (minor_rev > 14 || (minor_rev = 14 && patch_rev >= 1)))
-      then support_new_bv_cast_operators' := true;
+      then support_new_bv_cast_operators' := true
+      else requires_former_bv_cast_operators' := true;
     | None -> Log.log L_warn "Couldn't determine Z3 version"
   )
   | `Yices2_SMTLIB -> (
@@ -4439,7 +4446,8 @@ let solver_dependent_actions solver =
           raise (UnsupportedSolver msg)) ;
         if (major > 1) ||
            (major = 1 && (minor > 3 || (minor = 3 && patch >= 0)))
-        then support_new_bv_cast_operators' := true;
+        then support_new_bv_cast_operators' := true
+        else requires_former_bv_cast_operators' := true;
         (* From 1.3.1 on, get-value computes the value of an undecided
            quantified formula with a subsolver (cvc5/cvc5#12002) *)
         Smt.set_cvc5_keep_quantified_vars (

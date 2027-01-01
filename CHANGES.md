@@ -20,6 +20,7 @@ Bug fixes:
 - Certification no longer fails with an invalid argument when the certificate selects from an array, which happened mostly with `--certif_mink no`.
 - SMTInterpol no longer rejects models with abstract types when the rest of the model does not need uninterpreted functions, nor counterexamples that read the same value twice.
 - The conversion of an `int64` value to an integer is no longer wrong with solvers that do not have the operator `sbv_to_int`, such as Z3 before version 4.14.1.
+- The conversion of an integer to a machine integer no longer fails with Z3 before version 4.14.1 and cvc5 before version 1.3.0, which only have its former name.
 
 
 # Kind 2 v4.0.0

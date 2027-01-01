@@ -272,6 +272,15 @@ let logic_of_term fun_symbols t =
   |> check_add_Q t
 
 
+let add_logic_of_terms terms = function
+  | `Inferred l ->
+    (* The functions are those of the system, which [l] accounts for if they
+       are uninterpreted *)
+    let features t = FeatureSet.remove UF (logic_of_term [] t) in
+    `Inferred (sup_logics (l :: List.map features terms))
+  | l -> l
+
+
 
 module L = FeatureSet
 
