@@ -12,6 +12,7 @@ Breaking changes:
 
 Bug fixes:
 - The invariant generators no longer stop when the solver gives a quantified formula as the value of a variable, as cvc5 may do. They drop the candidates that depend on it, and Kind 2 warns that the solver did not compute the value.
+- The invariant generators no longer stop with an exception when the solver answers unknown. They drop the candidates that its tentative model falsifies, if any, and otherwise stop with a warning.
 - A two-state invariant generator (such as `INVGEN`) no longer reports a property that is false only in the initial state as valid. This could happen if the one-state generator for the same type (such as `INVGENOS`) was not enabled.
 - The invariant generators now report the properties they prove even if they follow from the transition relation or from other invariants. These were discarded as trivial.
 
