@@ -832,6 +832,17 @@ val invars_of_bound : ?one_state_only:bool -> t -> Numeral.t -> Term.t list
 (** Return invariants with their certificates *)
 val get_invariants : t -> Invs.t
 
+(** The one-state invariants, at offset zero and in the state variables of the
+    given system, that the systems it calls have by construction, directly or
+    not: their initial state constraint holds if their init flag is true, and
+    the conjuncts of their transition relation over one state hold otherwise.
+
+    An activation condition guards them as it guards a certificate, see
+    [guard_cert]. The result only has those of the calls with an activation
+    condition or a restart: for the others, the invariant of the caller, which
+    is among its {!get_invariants}, already says the same. *)
+val state_invariants_of_calls : t -> Term.t list
+
 (** Returns the invariants for all (sub)systems. *)
 val get_all_invariants : t -> Invs.t Scope.Map.t
 

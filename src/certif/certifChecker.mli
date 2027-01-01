@@ -50,7 +50,8 @@ val generate_all_proofs : int -> 'a InputSystem.t -> TransSys.t -> unit
 
   The third parameter is an optional predicate that forces the minimization
   to only consider invariants that evaluates to true. *)
-val minimize_invariants : TransSys.t -> Term.t list option ->
+val minimize_invariants :
+    ?extra_certs:Certificate.t list -> TransSys.t -> Term.t list option ->
     (Term.t -> bool) option -> int * Term.t list
 
 (** Returns true if the term contains at least two different var offsets *)

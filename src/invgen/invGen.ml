@@ -349,10 +349,9 @@ module Make (Graph : GraphSig) : Out = struct
        step query does not assume them in its first state. Certification does
        the same with the terms over two states.
 
-       With the guards, the certificate says little about the state in which
-       the init flag is true, and may need one more step for it. So it also has
-       that the initial state constraint holds there. Certification adds this
-       for the top system, but not for a called one. *)
+       The certificate does not have the invariant that the system has by
+       construction, which the step query assumes too. Certification adds it,
+       see [TransSys.state_invariants_of_calls]. *)
     let guard inv =
       if
         not two_state || List.memq inv properties
@@ -360,18 +359,7 @@ module Make (Graph : GraphSig) : Out = struct
       then inv
       else Term.mk_or [ Sys.init_flag_of_bound sys Num.zero ; inv ]
     in
-    let cert =
-      let invs = List.map guard all in
-      Numeral.to_int k + 1,
-      Term.mk_and (
-        if two_state && sys != top_sys then
-          Term.mk_implies [
-            Sys.init_flag_of_bound sys Num.zero ;
-            Sys.init_of_bound None sys Num.zero
-          ] :: invs
-        else invs
-      )
-    in
+    let cert = Numeral.to_int k + 1, Term.mk_and (List.map guard all) in
     let others =
       List.filter (fun inv -> not (List.memq inv properties)) non_trivial
     in
