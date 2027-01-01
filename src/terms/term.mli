@@ -280,6 +280,11 @@ val mk_to_ubv : int -> t -> t
 (** Create a conversion to an signed bv numeral *)
 val mk_to_bv : int -> t -> t
 
+(** [mk_signed_bv2nat n t] is the value of the signed bitvector [t] of [n]
+    bits, from that of the unsigned one: [mk_bv_to_int] without the operator
+    [sbv_to_int], which not all solvers have *)
+val mk_signed_bv2nat : int -> t -> t
+
 (** Create a bitvector to nat conversion *)
 val mk_bv2nat : t -> t
 

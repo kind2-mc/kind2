@@ -68,6 +68,7 @@ let s_index = HString.mk_hstring "_"
 let s_as = HString.mk_hstring "as"
 let s_const = HString.mk_hstring "const"
 let s_int_to_bv = HString.mk_hstring "int_to_bv"
+let s_nat2bv = HString.mk_hstring "nat2bv"
 let s_extract = HString.mk_hstring "extract"
 let s_is = HString.mk_hstring "is"
 let s_signext = HString.mk_hstring "sign_extend"
@@ -494,11 +495,12 @@ let gen_expr_of_string_sexpr'
 
       )
 
-    (* Parse ((_ int_to_bv n) x) *)
+    (* Parse ((_ int_to_bv n) x), or with the former name nat2bv, which
+       SMTInterpol uses in interpolants *)
     | HStringSExpr.List
         (HStringSExpr.List [HStringSExpr.Atom s1; HStringSExpr.Atom s2;
                             HStringSExpr.Atom n;] :: tl)
-      when s1 == s_index && s2 = s_int_to_bv ->
+      when s1 == s_index && (s2 == s_int_to_bv || s2 == s_nat2bv) ->
 
         (* parse arguments *)
         let args = List.map (expr_of_string_sexpr conv bound_vars) tl in
@@ -667,6 +669,16 @@ let gen_expr_or_lambda_of_string_sexpr conv =
 
 (* Convert a logic to a string *)
 let string_of_logic = TermLib.string_of_logic ~enforce_logic:false
+
+(* The logic with UF if there is a sort to declare.
+   [TransSys.declare_sorts] declares every uninterpreted sort that is
+   still in the table of types, including those that no term uses any
+   more, and the inferred logic does not count them. Some solvers refuse
+   a free sort symbol in a logic without UF. *)
+let add_uf_for_free_sorts = function
+  | `Inferred fs when Type.get_all_abstr_types () <> [] ->
+    `Inferred (TermLib.FeatureSet.add TermLib.UF fs)
+  | l -> l
 
 (* Pretty-print a logic identifier *)
 let pp_print_logic = TermLib.pp_print_logic ~enforce_logic:false

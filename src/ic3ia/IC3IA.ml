@@ -185,6 +185,16 @@ let get_logic sys =
       added_logic () := Some IA; `Inferred (FeatureSet.add IA l)
     | l -> l
   )
+  | `SMTInterpol_SMTLIB -> (
+    let open TermLib in
+    let open TermLib.FeatureSet in
+    match TransSys.get_logic sys with
+    (* The interpolants SMTInterpol computes over machine integers are over
+       their values as integers *)
+    | `Inferred l when mem BV l && not (mem IA l) ->
+      added_logic () := Some IA; `Inferred (FeatureSet.add IA l)
+    | l -> l
+  )
   | _ -> TransSys.get_logic sys
 
 let mk_solver sys =
@@ -338,7 +348,7 @@ let add_predicates solver old_predicates new_predicates =
    features of [sys], which are [sys_features]. The quantifier elimination
    solvers take no abstract function and no array. MathSAT and SMTInterpol
    take no quantifier; MathSAT takes no machine integers together with
-   integers or reals, and SMTInterpol no machine integers at all. When none
+   integers or reals. Only SMTInterpol takes algebraic datatypes. When none
    is left, say so, rather than send the user to a solver that declines the
    system in turn. [sys] must be the system the property is checked on,
    which slicing reduces to what the property depends on. *)
@@ -346,10 +356,13 @@ let itp_solver_advice sys sys_features current =
   let open TermLib in
   let has f = FeatureSet.mem f sys_features in
   let qe_supported =
-    not (TransSys.subsystem_includes_function_symbol sys) && not (has A)
+    not (TransSys.subsystem_includes_function_symbol sys)
+    && not (has A) && not (has DT)
   in
-  let mathsat_supported = not (has Q) && not (has BV && (has IA || has RA)) in
-  let smtinterpol_supported = not (has Q) && not (has BV) in
+  let mathsat_supported =
+    not (has Q) && not (has DT) && not (has BV && (has IA || has RA))
+  in
+  let smtinterpol_supported = not (has Q) in
   let others =
     (if qe_supported then [`Z3_QE; `cvc5_QE] else [])
     @ (if mathsat_supported then [`MathSAT_SMTLIB] else [])
@@ -423,16 +436,19 @@ let refine fwd solver sys prop_name sys_features predicates cubes =
                  quantified formulas, and the refinement of the abstraction \
                  needs them. %s"
                 name prop_name name (itp_solver_advice sys sys_features s)))
-         (* SMTInterpol refuses machine integers when its instance is
-            created, which ended the engine with a runtime failure *)
-         | `SMTInterpol_SMTLIB as s
-           when TermLib.FeatureSet.mem TermLib.BV sys_features ->
+         (* Former versions of SMTInterpol refuse machine integers when the
+            instance is created, which ended the engine with a runtime
+            failure *)
+         | `SMTInterpol_SMTLIB
+           when TermLib.FeatureSet.mem TermLib.BV sys_features
+             && not (SMTInterpolDriver.supports_machine_integers ()) ->
            raise (UnsupportedFeature
              (Format.sprintf
-                "IC3IA (SMTInterpol) disabled for property %s: SMTInterpol \
-                 does not support machine integers, and the refinement of the \
-                 abstraction needs them. %s"
-                prop_name (itp_solver_advice sys sys_features s)))
+                "IC3IA (SMTInterpol) disabled for property %s: this version of \
+                 SMTInterpol does not support machine integers, and the \
+                 refinement of the abstraction needs them. Use SMTInterpol \
+                 2.5-%d or later."
+                prop_name SMTInterpolDriver.machine_integers_version))
          | _ -> ()) ;
 
         let produce_interpolants, logic =
@@ -1316,12 +1332,6 @@ let main fwd slice_to_prop prop in_sys param sys =
         prop.Property.prop_name
     in
     raise (UnsupportedFeature msg)
-  else if mem DT l then
-    let msg =
-      Format.sprintf "IC3IA disabled for property %s: algebraic datatypes are not supported."
-        prop.Property.prop_name
-    in
-    raise (UnsupportedFeature msg)
   else if TransSys.subsystem_includes_rec_fun_def sys then
     (* The definitions are part of the concrete unrolling the interpolating
        solver refines the abstraction on, and the interpolating solvers do
@@ -1375,6 +1385,18 @@ let main fwd slice_to_prop prop in_sys param sys =
       in
       decline msg
   in
+
+  (* Of the interpolating solvers, only SMTInterpol supports them *)
+  (match Flags.Smt.itp_solver () with
+  | `SMTInterpol_SMTLIB -> ()
+  | itp_solver ->
+    if mem DT l then
+      decline
+        (Format.sprintf
+           "IC3IA (%s) disabled for property %s: algebraic datatypes are not \
+            supported. %s"
+           (Flags.Smt.string_of_itp_solver itp_solver) prop.Property.prop_name
+           (itp_solver_advice sys l itp_solver))) ;
 
   (match Flags.Smt.itp_solver () with
   | (`cvc5_QE | `Z3_QE) as s -> check_system_is_supported s ; check_arrays_are_supported s

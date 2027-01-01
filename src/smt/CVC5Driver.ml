@@ -18,15 +18,8 @@
 
 include GenericSMTLIBDriver
 
-(* [TransSys.declare_sorts] declares every uninterpreted sort that is
-   still in the table of types, including those that no term uses any
-   more, and the inferred logic does not count them. cvc5, unlike the
-   other solvers, refuses a free sort symbol in a logic without UF, so
-   it is given UF whenever there is a sort to declare. *)
-let solver_logic = function
-  | `Inferred fs when Type.get_all_abstr_types () <> [] ->
-    `Inferred (TermLib.FeatureSet.add TermLib.UF fs)
-  | l -> l
+(* cvc5 refuses a free sort symbol in a logic without UF *)
+let solver_logic = add_uf_for_free_sorts
 
 let string_of_logic l = GenericSMTLIBDriver.string_of_logic (solver_logic l)
 
