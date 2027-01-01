@@ -17,6 +17,7 @@ Bug fixes:
 - The invariant generators now report the properties they prove even if they follow from the transition relation or from other invariants. These were discarded as trivial.
 - Certification (`--certif`) no longer fails for a property of a node called in a branch of a `when` expression, if an invariant generator proved it and its certificate is 1-inductive in the called node. The certificate said nothing about the state of the node while it does not run.
 - Certification no longer fails with an invalid argument when the certificate selects from an array, which happened mostly with `--certif_mink no`.
+- The certificates generated with `--certif_mink no` are no longer rejected because the invariant does not imply the properties in the initial state. This happened with the two-state invariant generators, such as `INVGEN`.
 
 
 # Kind 2 v4.0.0

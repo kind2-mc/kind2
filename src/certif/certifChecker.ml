@@ -172,6 +172,14 @@ let is_two_state inv =
   | Some lo, Some hi when Numeral.(equal lo hi |> not) -> true
   | _ -> false
 
+(* Guard the conjuncts of [t] over two states, which refer to the previous
+   state, so that they hold in the initial one, where [v_at_0] is 0.
+
+   The conjunction is split at any depth: without the minimization, a
+   certificate is a conjunction of certificates, which may be conjunctions
+   themselves. A guard on a whole nested conjunction would also be on its
+   conjuncts over one state, such as a property, which would then not follow
+   from the certificate in the initial state. *)
 let guard_two_state_term_list t v_at_0 =
 
   let guard_two_state_term t =
@@ -181,11 +189,10 @@ let guard_two_state_term_list t v_at_0 =
     else t
   in
 
-  match Term.node_of_term t with
-  | Term.T.Node (s, l) when Symbol.node_of_symbol s == `AND -> (
-    Term.mk_and (List.map guard_two_state_term l)
-  )
-  | _ -> guard_two_state_term t
+  (* The bound does not matter here *)
+  Certificate.split (1, t)
+  |> List.map (fun (_, t) -> guard_two_state_term t)
+  |> Term.mk_and
 
 
 (* Transform unrolled state variables back to functions (that take an integer
