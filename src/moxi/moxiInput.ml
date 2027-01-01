@@ -742,6 +742,7 @@ let mk_subsystem_calls enums local_map sys_name init_flag systems subsys =
         map_down ;
         map_up ;
         guard_clock = (fun _ t -> t);
+        guard_cert = (fun ~two_state:_ _ t -> t);
         active = (fun _ -> Term.t_true);
         assumes = None
       }

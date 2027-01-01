@@ -123,6 +123,21 @@ type instance =
         the term [c => t] where [c] is the clock of the subsystem
         instance. *)
 
+    guard_cert : two_state:bool -> Numeral.t -> Term.t -> Term.t;
+    (** Add a guard to a conjunct of a certificate of the called system, in the
+        state variables of this system, such that the certificate is inductive
+        here too.
+
+        A conjunct over one state holds from the first step at which the
+        instance runs, also at the steps where it does not run: it keeps its
+        state there. A conjunct over two states, the given offset and the
+        previous one, holds at the steps where the instance runs, if it ran
+        before and is not restarted.
+
+        The certificate is inductive here if it is 1-inductive in the called
+        system. If it needs more steps, it may not be, as the steps at which
+        the instance does not run count too. *)
+
     active : Numeral.t -> Term.t;
     (** The call is executed at the offset: the clock of a call with an
         activation condition, the branch of a call in a [when] block, [true]

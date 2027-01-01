@@ -84,6 +84,10 @@ type instance =
        clock of the node instance is false *)
     guard_clock : Numeral.t -> Term.t -> Term.t;
 
+    (* Add a guard to a conjunct of a certificate of the called system, see
+       the interface *)
+    guard_cert : two_state:bool -> Numeral.t -> Term.t -> Term.t;
+
     (* The call is executed at the offset: the clock of a call with an
        activation condition, the branch of a call in a [when] block, [true]
        for an unconditional call; in the state variables of this system *)
@@ -2707,6 +2711,13 @@ let instantiate_term_cert_all_levels
       | None, None -> None
   in
 
+  let rec conjuncts t =
+    match Term.node_of_term t with
+    | Term.T.Node (s, l) when Symbol.node_of_symbol s == `AND ->
+      List.concat_map conjuncts l
+    | _ -> [ t ]
+  in
+
   (* Instantiate term at all systems, add the instance at the top
      level to a list, and the instances at the intermediate levels
      to a map *)
@@ -2720,7 +2731,7 @@ let instantiate_term_cert_all_levels
       (Term.TermMap.singleton term cert, accum)
       
     (* At a system that is not the top system *)
-    | (({global_consts} as trans_sys), { map_up; guard_clock }) :: tl ->
+    | (({global_consts} as trans_sys), { map_up; guard_clock; guard_cert }) :: tl ->
 
       (* Instantiate term to this system *)
       let inst_term t =
@@ -2735,7 +2746,9 @@ let instantiate_term_cert_all_levels
                    assert false)
           )
           t
-        |> fun t ->
+      in
+
+      let guard_inv t =
         (* A two-state invariant of the called system relates two consecutive
         steps OF THAT SYSTEM. Under an activation condition the system only
         steps when its clock is true, so at the caller the pair
@@ -2761,8 +2774,26 @@ let instantiate_term_cert_all_levels
         else guard_clock offset t
       in
 
-      let term' = inst_term term in
-      let cert' = let k, phi = cert in k, inst_term phi in
+      (* The guards of an invariant are too strong for a certificate: it would
+         say nothing about the state of the called system at the steps where
+         it does not run, in which the system resumes later, and would not be
+         inductive. *)
+      let guard_certificate phi =
+        let one_state, two_states =
+          conjuncts phi |> List.partition (fun t ->
+            match Term.var_offsets_of_term t with
+            | Some lo, Some _ -> Numeral.equal lo offset
+            | _ -> true)
+        in
+        let guard two_state = function
+          | [] -> []
+          | l -> [ guard_cert ~two_state offset (Term.mk_and l) ]
+        in
+        Term.mk_and (guard false one_state @ guard true two_states)
+      in
+
+      let term' = inst_term term |> guard_inv in
+      let cert' = let k, phi = cert in k, inst_term phi |> guard_certificate in
 
       (* Add instaniated term to intermediate systems *)
       let accum' = 
