@@ -1236,7 +1236,7 @@ let minimize_invariants ?(extra_certs=[]) sys props invs_predicate =
       prop *)
     let kmin, uinvs = match min_strategy with
       | `Fwd -> find_bound sys solver 1 k invs prop
-      | `Bwd -> find_bound_back sys solver 3 invs prop
+      | `Bwd -> find_bound_back sys solver k invs prop
       | `FrontierDicho -> find_bound_frontier_dicho sys solver k invs prop
       | `Dicho -> find_bound_dicho sys solver k invs prop
     in
