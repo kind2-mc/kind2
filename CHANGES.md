@@ -6,6 +6,7 @@ Changes:
 - New value `valid_lucent` for the option `--minimize_program`. The former name, `valid_lustre`, is still accepted.
 
 - New option `--ind_split_props` to check the properties one at a time in the inductive step, rather than their conjunction in one query. It helps models with many quantified properties.
+- SMTInterpol now supports models with recursive datatypes and, from version 2.5-1388 on, with machine integers, both as the main solver and as the interpolating solver of IC3IA. It is the only interpolating solver that supports datatypes, which IC3IA did not take before.
 
 Breaking changes:
 - The files that Kind 2 generates (contracts, invariants, assumptions, and minimized programs) now have the extension `.luce` instead of `.lus`; for instance, `kind2_contract.luce`.
@@ -19,6 +20,9 @@ Bug fixes:
 - Certification no longer fails with an invalid argument when the certificate selects from an array, which happened mostly with `--certif_mink no`.
 - The certificates generated with `--certif_mink no` are no longer rejected because the invariant does not imply the properties in the initial state. This happened with the two-state invariant generators, such as `INVGEN`.
 - Certification with `--certif_mink bwd` no longer fails for most models. The search for the bound started at 3, and not at the bound of the certificate.
+- SMTInterpol no longer rejects models with abstract types when the rest of the model does not need uninterpreted functions, nor counterexamples that read the same value twice.
+- The conversion of an `int64` value to an integer is no longer wrong with solvers that do not have the operator `sbv_to_int`, such as Z3 before version 4.14.1.
+- The conversion of an integer to a machine integer no longer fails with Z3 before version 4.14.1 and cvc5 before version 1.3.0, which only have its former name.
 
 
 # Kind 2 v4.0.0

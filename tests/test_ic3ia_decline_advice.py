@@ -21,6 +21,7 @@ from conftest import (
     ic3ia_args,
     kind2_bin,
     requires_mathsat,
+    requires_smtinterpol,
     run_kind2,
 )
 
@@ -192,9 +193,19 @@ def test_advice_with_machine_integers(tmp_path):
         assert errors == [], out
         assert any(
             f"IC3IA ({itp_solver}) disabled for property p: {reason} "
-            "No other interpolating solver supports this system" in msg
+            "Use SMTInterpol instead." in msg
             for msg in warns
         ), out
+
+
+@requires_smtinterpol
+def test_advised_solver_with_machine_integers(tmp_path):
+    """SMTInterpol, which the advice above names, proves the property"""
+    path = tmp_path / "model.luce"
+    path.write_text(machine_integers)
+    warns, errors, answers, out = run(path, "SMTInterpol")
+    assert errors == [], out
+    assert answers == {"p": "valid"}, out
 
 
 @requires_z3

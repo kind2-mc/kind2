@@ -133,6 +133,12 @@ val sup_logics : features list -> features
 (** Returns the logic fragment used by a term *)
 val logic_of_term : UfSymbol.t list -> Term.t -> features
 
+(** The logic with the features of the terms, which may be more than those of
+    the system: the certificates of IC3IA have the operators of the
+    interpolants. The functions in the terms must be those of the system. *)
+val add_logic_of_terms :
+  Term.t list -> ([> `Inferred of features ] as 'a) -> 'a
+
 (** Returns the logic fragment of a type *)
 val logic_of_sort : Type.t -> features
 

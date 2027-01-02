@@ -488,6 +488,7 @@ let under_approx sys k invs prop =
     | `Inferred l -> `Inferred (FeatureSet.add IA l)
   in
   
+  let logic = add_logic_of_terms (prop :: invs) logic in
   let solver =
     SMTSolver.create_instance ~produce_models:true
       logic (Flags.Smt.solver ())
@@ -1196,6 +1197,7 @@ let minimize_invariants ?(extra_certs=[]) sys props invs_predicate =
       | `Inferred l -> `Inferred (add UF l)
       | l -> l
     in
+    let logic = TermLib.add_logic_of_terms (props @ invs) logic in
 
     (* Creating solver that will be used to replay and minimize inductive step *)
     let solver =

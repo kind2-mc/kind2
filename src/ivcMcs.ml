@@ -1106,11 +1106,13 @@ let get_logic ?(pathcomp=false) sys =
       TermLib.FeatureSet.(sup_logics [fs; of_list [IA; LA; UF]])
   | l -> l
 
-let create_solver ?(pathcomp=false) ?(approximate=false) sys actlits bmin bmax =
+let create_solver ?(pathcomp=false) ?(approximate=false) sys terms actlits bmin bmax =
+  (* The invariants may have more features than the system *)
+  let logic = TermLib.add_logic_of_terms terms (get_logic ~pathcomp sys) in
   let solver =
     SMTSolver.create_instance ~timeout:(Flags.IVC.ivc_uc_timeout ())
     ~produce_models:pathcomp ~produce_unsat_assumptions:true
-    ~minimize_cores:(not approximate) (get_logic ~pathcomp sys) (Flags.Smt.solver ()) in
+    ~minimize_cores:(not approximate) logic (Flags.Smt.solver ()) in
   List.iter (SMTSolver.declare_fun solver) actlits ;
   TS.declare_sorts_ufs_const sys ~define_rec:(SMTSolver.define_funs_rec solver) (SMTSolver.declare_fun solver) (SMTSolver.declare_sort solver) ;
   TS.declare_vars_of_bounds
@@ -1225,7 +1227,7 @@ let compute_unsat_core ?(pathcomp=None) ?(approximate=false)
   let actlits = actlits_of_core core in
   let solver =
     create_solver ~pathcomp:enable_compr ~approximate:approximate
-    sys actlits bmin bmax in
+    sys [t] actlits bmin bmax in
 
   (* Define non-top-level nodes *)
   if enter_nodes

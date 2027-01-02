@@ -278,6 +278,10 @@ val color : unit -> bool
 (** True iff the current solver support sbv_to_int and ubv_to_int operators *)
 val support_new_bv_cast_operators : unit -> bool
 
+(** True iff a solver in use only supports the former operators, [bv2nat] and
+    [int2bv] *)
+val requires_former_bv_cast_operators : unit -> bool
+
 
 (** {2 SMT solver flags} *)
 module Smt : sig
