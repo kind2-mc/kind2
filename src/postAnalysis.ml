@@ -577,7 +577,7 @@ module RunInvPrint: PostAnalysis = struct
 
       try (
         let k_min, invs_min =
-          CertifChecker.minimize_invariants sys None None
+          CertifChecker.minimize_invariants_with_calls sys None None
         in
         match invs_min with
         | [] -> Ok()
@@ -998,7 +998,7 @@ module CacheInvs = struct
   let invariants_to_cache ~minimize sys =
     if not minimize || some_unproved sys then all_invariants sys
     else
-      try snd (CertifChecker.minimize_invariants sys None None) with
+      try snd (CertifChecker.minimize_invariants_with_calls sys None None) with
       | (TimeoutWall | Signal _) as e -> raise e
       | e ->
         let msg =

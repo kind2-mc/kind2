@@ -1314,7 +1314,7 @@ let ivc_uc_ ?(approximate=false) sys props enter_nodes keep test =
 
   let scope = TS.scope_of_trans_sys sys in
   let props = props_terms props in
-  let k, invs = CertifChecker.minimize_invariants sys (Some props) None in
+  let k, invs = CertifChecker.minimize_invariants_with_calls sys (Some props) None in
   let os_invs = List.filter (fun t -> CertifChecker.is_two_state t |> not) invs in
   let prop = Term.mk_and props in
   let os_prop = Term.mk_and (prop::os_invs) in
