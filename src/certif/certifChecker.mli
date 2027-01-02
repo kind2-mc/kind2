@@ -54,5 +54,14 @@ val minimize_invariants :
     ?extra_certs:Certificate.t list -> TransSys.t -> Term.t list option ->
     (Term.t -> bool) option -> int * Term.t list
 
+(** Same as {!minimize_invariants}, but if the invariants of the system do not
+    prove the properties, also use those that the called systems have by
+    construction, see {!TransSys.state_invariants_of_calls}. The invariant
+    generators assume them on the system they run on, without adding them to
+    their certificates. *)
+val minimize_invariants_with_calls :
+    TransSys.t -> Term.t list option -> (Term.t -> bool) option ->
+    int * Term.t list
+
 (** Returns true if the term contains at least two different var offsets *)
 val is_two_state : Term.t -> bool

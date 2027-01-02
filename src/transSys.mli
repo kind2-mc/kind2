@@ -836,6 +836,8 @@ val get_invariants : t -> Invs.t
     given system, that the systems it calls have by construction, directly or
     not: their initial state constraint holds if their init flag is true, and
     the conjuncts of their transition relation over one state hold otherwise.
+    There is a term for each conjunct, so that a proof can use only those it
+    needs.
 
     An activation condition guards them as it guards a certificate, see
     [guard_cert]. The result only has those of the calls with an activation

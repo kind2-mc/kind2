@@ -1258,6 +1258,15 @@ let minimize_invariants ?(extra_certs=[]) sys props invs_predicate =
   else
     k, invs
 
+let minimize_invariants_with_calls sys props invs_predicate =
+  (* The invariants of the calls are not among those that were found for the
+     system, and are only needed if they did not run with it: first without *)
+  try minimize_invariants sys props invs_predicate with
+  | CouldNotProve _ as e ->
+    match certs_of_calls sys with
+    | [] -> raise e
+    | extra_certs -> minimize_invariants ~extra_certs sys props invs_predicate
+
 let minimize_certificate sys =
   minimize_invariants ~extra_certs:(certs_of_calls sys) sys None None
 

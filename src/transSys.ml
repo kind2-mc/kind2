@@ -2693,6 +2693,28 @@ let instantiate_in_caller { global_consts } map_up t =
     t
 
 
+(* The [state_invariant] of a system, as terms whose conjunction is equivalent
+   to it. Each has one equation of the system, or one of its initial values,
+   and is inductive on its own, so that one that is needed does not bring the
+   others. *)
+let split_state_invariant t =
+  let rec all_conjuncts t =
+    match conjuncts t with
+    | [t'] when Term.equal t t' -> [t]
+    | l -> List.concat_map all_conjuncts l
+  in
+  let under guard t =
+    all_conjuncts t |> List.map (fun t -> Term.mk_implies [guard; t])
+  in
+  match Term.node_of_term t with
+  | Term.T.Node (s, [flag; init; trans])
+    when Symbol.node_of_symbol s == `ITE ->
+    under flag init @ under (Term.mk_not flag) trans
+  | Term.T.Node (s, [guard; trans]) when Symbol.node_of_symbol s == `IMPLIES ->
+    under guard trans
+  | _ -> [t]
+
+
 let state_invariants_of_calls trans_sys =
   (* The guards of an unconditional call do not change a term *)
   let is_conditional { guard_cert } =
@@ -2704,12 +2726,16 @@ let state_invariants_of_calls trans_sys =
        let accum = List.concat accum in
        match instances with
        | (_, call) :: _ when is_conditional call ->
-         List.fold_left
-           (fun t (caller, { map_up; guard_cert }) ->
-              instantiate_in_caller caller map_up t
-              |> guard_cert ~two_state:false Numeral.zero)
-           state_invariant instances
-         :: accum
+         let instantiate t =
+           List.fold_left
+             (fun t (caller, { map_up; guard_cert }) ->
+                instantiate_in_caller caller map_up t
+                |> guard_cert ~two_state:false Numeral.zero)
+             t instances
+         in
+         List.rev_append
+           (split_state_invariant state_invariant |> List.map instantiate)
+           accum
        | _ -> accum)
     trans_sys
 
