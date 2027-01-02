@@ -181,6 +181,51 @@ def test_certificate_without_minimization(tmp_path, sub, call):
     )
 
 
+# The certificate is 1-inductive
+shallow = """
+node main(a: bool) returns (x: int);
+let
+  x = 5 -> if pre x = 5 then 1 else if pre x < 3 then pre x else -7;
+  check "P1" x > 0;
+  check "P2" true -> x < 3;
+  check "P3" x < 3 or x = 5;
+tel
+"""
+
+# The certificate of the call is an invariant to minimize, and "deep" is
+# 7-inductive
+deep = """
+node sub(a: bool) returns (c: int);
+let
+  c = 0 -> if pre c >= 3 then 0 else pre c + 1;
+  check "bound" c <= 3;
+tel
+
+node main(a, b: bool) returns (x, y: int);
+let
+  y = when a then (restart sub(a) every b) else 5;
+  x = 0 -> if pre x >= 10 and pre x < 16 then pre x + 1 else 0;
+  check "deep" x <> 16;
+tel
+"""
+
+
+@needs_checker
+@pytest.mark.parametrize("mink", ["fwd", "bwd", "dicho", "frontierdicho"])
+@pytest.mark.parametrize(
+    "model, options",
+    [
+        (shallow, ["--enable", "INVGENOS"]),
+        (deep, ["--enable", "BMC", "--enable", "IND"]),
+    ],
+    ids=["shallow", "deep"],
+)
+def test_search_for_bound(tmp_path, model, options, mink):
+    """Each search finds the bound of the certificate. The backward one
+    started at 3, whatever the bound was (#1972)."""
+    check_certificate(tmp_path, model, options + ["--certif_mink", mink])
+
+
 # The restarted call is on an element of an array, so its definition selects
 # from the array
 array = """
