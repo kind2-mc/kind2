@@ -167,6 +167,20 @@ def test_certificate_of_call(tmp_path, sub, call, engine):
     check_certificate(tmp_path, sub + call, ["--enable", engine])
 
 
+@needs_checker
+@pytest.mark.parametrize(
+    "call", ["", when, restart, nested], ids=["none", "when", "restart", "nested"]
+)
+@pytest.mark.parametrize("sub", [counter, initial], ids=["counter", "initial"])
+def test_certificate_without_minimization(tmp_path, sub, call):
+    """The certificate implies the properties in the initial state too. The
+    guard for the conjuncts over two states, which INVGEN finds, was also on
+    the properties (#1973)."""
+    check_certificate(
+        tmp_path, sub + call, ["--enable", "INVGEN", "--certif_mink", "no"]
+    )
+
+
 # The restarted call is on an element of an array, so its definition selects
 # from the array
 array = """
