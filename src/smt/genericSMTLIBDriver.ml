@@ -68,6 +68,8 @@ let s_index = HString.mk_hstring "_"
 let s_as = HString.mk_hstring "as"
 let s_const = HString.mk_hstring "const"
 let s_int_to_bv = HString.mk_hstring "int_to_bv"
+let s_int2bv = HString.mk_hstring "int2bv"
+let s_nat2bv = HString.mk_hstring "nat2bv"
 let s_extract = HString.mk_hstring "extract"
 let s_is = HString.mk_hstring "is"
 let s_signext = HString.mk_hstring "sign_extend"
@@ -494,11 +496,12 @@ let gen_expr_of_string_sexpr'
 
       )
 
-    (* Parse ((_ int_to_bv n) x) *)
+    (* Parse ((_ int_to_bv n) x), or with a former name: nat2bv, which
+       SMTInterpol uses in interpolants, or int2bv *)
     | HStringSExpr.List
         (HStringSExpr.List [HStringSExpr.Atom s1; HStringSExpr.Atom s2;
                             HStringSExpr.Atom n;] :: tl)
-      when s1 == s_index && s2 = s_int_to_bv ->
+      when s1 == s_index && (s2 == s_int_to_bv || s2 == s_int2bv || s2 == s_nat2bv) ->
 
         (* parse arguments *)
         let args = List.map (expr_of_string_sexpr conv bound_vars) tl in
@@ -668,6 +671,16 @@ let gen_expr_or_lambda_of_string_sexpr conv =
 (* Convert a logic to a string *)
 let string_of_logic = TermLib.string_of_logic ~enforce_logic:false
 
+(* The logic with UF if there is a sort to declare.
+   [TransSys.declare_sorts] declares every uninterpreted sort that is
+   still in the table of types, including those that no term uses any
+   more, and the inferred logic does not count them. Some solvers refuse
+   a free sort symbol in a logic without UF. *)
+let add_uf_for_free_sorts = function
+  | `Inferred fs when Type.get_all_abstr_types () <> [] ->
+    `Inferred (TermLib.FeatureSet.add TermLib.UF fs)
+  | l -> l
+
 (* Pretty-print a logic identifier *)
 let pp_print_logic = TermLib.pp_print_logic ~enforce_logic:false
 
@@ -834,10 +847,15 @@ let [@ocaml.warning "-27"] rec pp_print_symbol_node ?arity ppf = function
   | `TO_REAL -> Format.pp_print_string ppf "to_real"
   | `TO_INT -> Format.pp_print_string ppf "to_int"
   | `BV2NAT -> Format.pp_print_string ppf "bv2nat" 
-  | `UBV_TO_INT -> Format.pp_print_string ppf "ubv_to_int" 
+  | `UBV_TO_INT ->
+    Format.pp_print_string ppf
+      (if Flags.requires_former_bv_cast_operators () then "bv2nat"
+       else "ubv_to_int")
   | `SBV_TO_INT -> Format.pp_print_string ppf "sbv_to_int"
-  | `TO_UBV n -> Format.fprintf ppf "(_ int_to_bv %d)" n
-  | `TO_BV n -> Format.fprintf ppf "(_ int_to_bv %d)" n
+  | `TO_UBV n | `TO_BV n ->
+    Format.fprintf ppf "(_ %s %d)"
+      (if Flags.requires_former_bv_cast_operators () then "int2bv"
+       else "int_to_bv") n
   | `IS_INT -> Format.pp_print_string ppf "is_int"
 
   | `DIVISIBLE n -> 

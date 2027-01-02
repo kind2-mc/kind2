@@ -1550,16 +1550,23 @@ let mk_ubv_to_int t =
 let mk_bv2nat t = 
   mk_app_of_symbol_node `BV2NAT [t]
 
+(* The value of a signed bitvector, from that of the unsigned one *)
+let mk_signed_bv2nat bit_width t =
+  (* 2^64 is not an OCaml integer *)
+  let max_val =
+    Numeral.of_big_int Big_int.(shift_left_big_int unit_big_int bit_width)
+  in
+  let width_minus_1 = bit_width - 1 |> Numeral.of_int in
+  mk_ite (mk_eq [mk_bvextract width_minus_1 width_minus_1 t; mk_ubv (Bitvector.zero 1)])
+         (mk_bv2nat t) 
+         (mk_minus [mk_bv2nat t; mk_num max_val])
+
 (* Hashcons a unary conversion from a signed bitvector to an integer numeral *)
 let mk_bv_to_int bit_width t = 
   if Flags.support_new_bv_cast_operators () then
     mk_app_of_symbol_node `SBV_TO_INT [t]
   else 
-    let max_val = 1 lsl bit_width in
-    let width_minus_1 = bit_width - 1 |> Numeral.of_int in
-    mk_ite (mk_eq [mk_bvextract width_minus_1 width_minus_1 t; mk_ubv (Bitvector.zero 1)])
-           (mk_bv2nat t) 
-           (mk_minus [(mk_bv2nat t);  (mk_num_of_int max_val)])
+    mk_signed_bv2nat bit_width t
 
 (* Hashcons a predicate for coincidence of a real with an integer *)
 let mk_is_int t = mk_app_of_symbol_node `IS_INT [t]
